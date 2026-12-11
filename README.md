@@ -1,0 +1,90 @@
+# vector3d-demo
+
+*Optimised 3D vector rendering for the Tandy Color Computer 3: a technical proof of concept*
+
+![A dungeon corridor, drawn in lines](docs/images/maze.png)
+
+This is an experiment, not a game. It shows how fast a stock CoCo 3 can draw 3D in lines, using tricks built around the 6809 (or 6309) and the GIME, and it measures the result. It's here to find out whether a game like Dungeon Escape could be drawn this way.
+
+It runs on any CoCo 3 with 128K or more, on a 6809 or a 6309. A 6309 is found by itself and then runs in native mode, with its own faster routines.
+
+## Pictures
+
+| | |
+|---|---|
+| ![The line test](docs/images/lines.png) | ![A spinning cube](docs/images/cube.png) |
+| ![A dodecahedron, hidden lines removed](docs/images/dodeca.png) | ![The same, as a wireframe](docs/images/dodeca-wire.png) |
+
+## What's in it
+
+Three modes, each with its own timing on screen:
+
+1. **Line test.** Draws 32 lines of each kind (shallow, steep, 45 degrees and vertical) 64 times over and reports the cycles per pixel, plus the time to clear the screen.
+2. **Objects.** A cube, an icosahedron and a dodecahedron spin in front of you, with or without hidden lines, using two ways of erasing the last frame.
+3. **Maze.** Walk around a small maze, as you would in a dungeon game, with walls drawn as outlines.
+
+## Getting started
+
+**You need** a CoCo 3 with 128K or more, and a disk drive, CoCoSDC or emulator.
+
+1. Download [release/vector3d.dsk](release/vector3d.dsk).
+2. Put it in drive 0:
+   - **XRoar:** choose a CoCo 3 and insert it in drive 1 (XRoar counts from 1). For a 6309, start XRoar with `-machine-cpu 6309`.
+   - **VCC:** insert it in the FD-502's drive 0.
+   - **CoCoSDC:** copy it to the card, and type `DRIVE 0,"VECTOR3D.DSK"`.
+   - **A real drive:** write it to a 35-track disk.
+3. Type `LOADM"VECTOR"`. It starts by itself.
+
+So far it has been tried only in XRoar, on a 6809 and on a 6309. VCC, a CoCoSDC and real hardware haven't been tried yet.
+
+[release/VECTOR.BIN](release/VECTOR.BIN) is the same program on its own, for tools that load a binary directly.
+
+It doesn't go back to BASIC: press reset when you've finished.
+
+## Keys
+
+| Key | Where | What it does |
+|---|---|---|
+| `1` `2` `3` | anywhere | line test, objects, maze |
+| `C` | anywhere | change the line colour (green, white, yellow, cyan) |
+| `B` | anywhere | raster bars: the border shows how long each stage takes |
+| `T` | objects, maze | time 64 frames without waiting for the screen, and show the cycles per frame |
+| `Space` | line test | run it again |
+| `Space` | objects | next object |
+| `E` | objects | erase by clearing the whole picture area, or only the rows drawn last time |
+| `H` | objects | hidden lines removed, or a wireframe |
+| arrows | maze | walk and turn |
+
+## Results so far
+
+Measured in XRoar's emulation (not yet on real hardware), at 1.79 MHz. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
+
+| | 6809 | 6309 (native mode) |
+|---|---|---|
+| Shallow lines, cycles per pixel | 17.5 | 16.6 |
+| Steep lines, cycles per pixel | 33.2 | 24.9 |
+| Clearing the whole screen, cycles | 10,617 | 9,683 |
+| Cube, hidden lines removed, cycles per frame | 25,667 | 22,401 |
+| Dodecahedron, hidden lines removed | 38,268 | 32,668 |
+| Maze, start view | 98,471 | 71,869 |
+| Frame rate: cube / dodecahedron / maze | 57 / 30 / 15 fps | 57 / 30 / 20 fps |
+
+One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does, apart from the frames that redraw the text.
+
+## Building
+
+You need [lwtools](http://www.lwtools.ca/) (lwasm 4.25 was used) and Python 3. Then:
+
+```
+make
+```
+
+This writes `build/VECTOR.BIN` and `build/vector3d.dsk`.
+
+## How it works
+
+See [docs/TECHNICAL.md](docs/TECHNICAL.md).
+
+## Licence
+
+GPL-3.0-or-later: see [LICENSE](LICENSE).

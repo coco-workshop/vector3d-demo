@@ -1,0 +1,3 @@
+build/
+src/gen.asm
+__pycache__/
