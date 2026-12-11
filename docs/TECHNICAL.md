@@ -47,7 +47,9 @@ The GIME runs 256×192 with 2 colours (`$FF98=$80`, `$FF99=$08`): 32 bytes a row
 
 The two buffers are physical blocks `$30` and `$31`. The main loop draws into whichever is mapped at `$6000`, then asks for a flip. The 60 Hz interrupt (PIA0 field sync) writes the new start address to `$FF9D/$FF9E` and counts fields. The next frame waits until the flip has happened before it draws, so you never see a frame being drawn.
 
-Text is 8×8 characters in a font of our own. It's drawn only when it changes, into both buffers in turn, and the 3D area avoids the text rows, so text normally costs nothing.
+Text is 8×8 characters in a font of our own. It's drawn only when it changes, into both buffers in turn, and the 3D area avoids the text rows, so text normally costs nothing. In the objects mode the text is rows 0-23 and 176-191; in the maze, rows 0-7 and 184-191.
+
+The main menu, and the line test, draw straight into the buffer on show.
 
 ## Lines
 
@@ -104,6 +106,10 @@ So turning a vertex takes no multiplications at all. The multiplies done each fr
 
 The depth picks an entry in a 256-byte reciprocal table, and one `MUL` per axis gives the screen position. There's no divide.
 
+### Steering
+
+The arrow keys add or take 3 (of 256 steps to a turn) from the two angles each frame they're held: left and right turn the object round its upright axis, up and down tip it. Steering stops the automatic spin; `A` starts it again. Nothing else in the drawing changes, so the timings below hold whether it's spinning or steered.
+
 ### Hidden lines
 
 Each face's three first corners give a cross product on screen. An edge is drawn if either of its two faces faces you. That's exact for convex objects.
@@ -147,7 +153,7 @@ There are three ways, from rough to exact.
 1. **Cycles per frame (key T).** 64 frames are drawn without waiting for the screen and without text, timed by counting 60 Hz fields: `cycles = fields × 29,868 / 64`. That's to within one field over 64 frames: about ±470 cycles per frame.
 2. **Raster bars (key B).** The border changes colour at each stage. In the objects mode: blue while clearing, red while working out the picture, green while drawing lines, white while drawing text. In the maze, working out and drawing are one stage (red). The height of each band is its time; a frame that takes several fields fills the border several times over.
 
-   ![Raster bars in the maze: blue clearing, then red](images/bars.png)
+   ![Raster bars with the cube: blue clearing, red working out, green drawing, then black while waiting for the next field](images/bars.png)
 3. **Logic analyser.** `$FF20` bit 1 (the serial port's output) is high from the start of a frame's work to the moment it asks for a flip. That's the line to time on real hardware.
 
 29,868 cycles a field assumes 262 lines of 114 cycles at 1.79 MHz. That's an assumption about the GIME; it hasn't been measured on this board.
@@ -165,31 +171,33 @@ There are three ways, from rough to exact.
 | Lines | Pixels per pass | 6809 fields | 6809 cycles per pixel | 6309 fields | 6309 cycles per pixel |
 |---|---|---|---|---|---|
 | Shallow: 128 across, up to 63 down | 4,128 | 155 | 17.5 | 147 | 16.6 |
-| Steep: 128 down, up to 63 across | 4,128 | 294 | 33.2 | 221 | 24.9 |
-| 45 degrees, 100 pixels | 3,232 | 225 | 32.4 | 217 | 31.3 |
-| Vertical, 128 pixels | 4,128 | 168 | 18.9 | 157 | 17.7 |
+| Steep: 128 down, up to 63 across | 4,128 | 293 | 33.1 | 221 | 24.9 |
+| 45 degrees, 100 pixels | 3,232 | 225 | 32.4 | 218 | 31.4 |
+| Vertical, 128 pixels | 4,128 | 168 | 18.9 | 156 | 17.6 |
 
 Clearing all 6,144 bytes, 256 times: **10,617** cycles each on a 6809, **9,683** on a 6309.
 
-The same tick counts came out on repeated runs (within one field).
+Repeated runs gave the same counts to within one field: 293 or 294 for steep lines on the 6809, 217 or 218 for 45-degree lines and 156 or 157 for vertical ones on the 6309.
 
 ### Objects
 
-Cycles per frame from the T key: 64 frames, drawn without waiting for the screen and without text. The objects keep turning while they're timed, so a figure belongs to the stretch of turning it was timed over. Timing the dodecahedron wireframe twice gave 42,935 and 42,468.
+Cycles per frame from the T key: 64 frames, drawn without waiting for the screen and without text. The objects keep turning while they're timed, so a figure belongs to the stretch of turning it was timed over. The dodecahedron wireframe gave 42,935 cycles in one v0.1.0 run and 42,468 in another.
 
-"Full" clears rows 24-183 every frame. "Band" clears only the rows drawn into that buffer last time.
+"Full" clears rows 24-175 every frame (rows 24-183 in v0.1.0). "Band" clears only the rows drawn into that buffer last time.
 
 | Object | Erase | Lines | 6809 cycles | 6309 cycles | 6809 fps | 6309 fps |
 |---|---|---|---|---|---|---|
-| Cube (8 vertices, 12 edges) | full | hidden removed | 25,667 | 22,401 | 56.7 | 56.7 |
-| Cube | full | wireframe | 28,001 | 23,801 | 56.4 | 56.7 |
-| Cube | band | hidden removed | 20,534 | 17,267 | 56.2 | 56.2 |
-| Icosahedron (12, 30) | full | hidden removed | 39,668 | 34,068 | 29.3 | 29.8 |
-| Icosahedron | full | wireframe | 45,735 | 38,735 | 29.0 | 30.0 |
-| Icosahedron | band | hidden removed | 34,068 | 28,934 | 29.7 | 56.5 |
-| Dodecahedron (20, 30) | full | hidden removed | 38,268 | 32,668 | 30.1 | 30.1 |
-| Dodecahedron | full | wireframe | 42,935 | 36,401 | 29.1 | 30.0 |
-| Dodecahedron | band | hidden removed | 32,668 | 27,534 | 31.8 | 56.5 |
+| Cube (8 vertices, 12 edges) | full | hidden removed | 25,201 | 21,934 | 56.7 | 56.5 |
+| Cube | full | wireframe | 27,067 | 23,801 | 56.5 | 56.4 |
+| Cube | band | hidden removed | 20,534 | 16,800 | 56.2 | 56.5 |
+| Icosahedron (12, 30) | full | hidden removed | 39,201 | 33,601 | 29.1 | 29.0 |
+| Icosahedron | full | wireframe | 45,268 | 38,735 | 29.0 | 29.0 |
+| Icosahedron | band | hidden removed | 34,068 | 28,934 | 29.0 | 56.7 |
+| Dodecahedron (20, 30) | full | hidden removed | 38,268 | 32,201 | 29.0 | 29.3 |
+| Dodecahedron | full | wireframe | 42,468 | 36,401 | 29.0 | 29.1 |
+| Dodecahedron | band | hidden removed | 32,201 | 27,534 | 30.7 | 56.7 |
+
+These were timed with the objects spinning by themselves. A still object gives a different figure, because different edges are on show: the cube held still at the angle in the picture above took 23,334 cycles on a 6309.
 
 Frame rates were counted from the program's own flips over 240 fields. They step between 60, 30 and 20 because a frame waits for the next field. They're a little under 60 because about one frame in 16 also redraws the status text, and that frame takes two fields.
 
@@ -197,16 +205,18 @@ Frame rates were counted from the program's own flips over 240 fields. They step
 
 | View | 6809 cycles per frame | 6309 cycles per frame | 6809 fps | 6309 fps |
 |---|---|---|---|---|
-| Start: cell (1,1), facing north up a corridor | 98,471 | 71,869 | 14.9 | 19.9 |
-| Cell (7,4), turned to 200 (the picture at the top) | 77,003 | not timed | 19.7 | not timed |
+| Start: cell (1,1), facing north up a corridor | 98,004 | 71,869 | 15.2 | 20.1 |
+| Cell (7,4), turned to 200 (the picture at the top of the README) | 77,003 | 57,869 | 19.7 | 29.0 |
 
-The 6309 saves 27% here, mostly from `MULD` and `DIVQ` in projecting and clipping.
+The start-view frame rates were counted from the program's flips over 240 fields. The second view's were read off the program's own FPS display.
+
+The 6309 saves 25-27% here, mostly from `MULD` and `DIVQ` in projecting and clipping.
 
 ### How these were measured
 
-- **Emulator:** XRoar Online (the WebAssembly build), Tandy CoCo 3 with Disk BASIC 2.1 and RS-DOS, RGB monitor, on 11 December 2026. For the 6309, the same page with `-machine-cpu=6309`.
+- **Emulator:** XRoar Online (the WebAssembly build), Tandy CoCo 3 with Disk BASIC 2.1 and RS-DOS, RGB monitor, on 11 December 2026, for v0.2.0. For the 6309, the same page with `-machine-cpu=6309`.
 - **Clock:** 1.79 MHz, set by the program.
-- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode for the runs, the program's mode variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys themselves were tried separately.
+- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode and settings for the runs, the program's variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys were tried separately, in XRoar. On v0.2.0: 1, 2, 3, BREAK (Esc), the arrows in the objects mode and the maze, and A. On v0.1.0: Space, E, H, T, B and C; their code hasn't changed since.
 - **Not measured:** anything on real hardware, and the 29,868 cycles per field (262 lines × 114 cycles) that turn field counts into cycles. If the GIME runs a different number of lines, every cycle figure scales with it.
 - **The interrupt:** the 60 Hz handler runs during every test, and its cycles are counted in: about 40 cycles a field, roughly 0.13%. That's an estimate from the code.
 

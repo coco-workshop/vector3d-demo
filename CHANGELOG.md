@@ -2,6 +2,14 @@
 
 All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
+## v0.2.0 - 2026-12-11
+
+- **Main menu:** the program starts at a menu showing the version and the CPU found. 1, 2 and 3 open the demos; BREAK comes back to it from any of them.
+- **Steering:** in the objects mode, the arrow keys turn the object, which stops the automatic spin. A starts it spinning again, and the status line shows which it's doing.
+- The objects mode's help is now two lines at the bottom, and the area cleared each frame is rows 24-175.
+- The maze's help line now says BREAK goes back to the menu.
+- Timings re-measured for this version; pictures re-taken.
+
 ## v0.1.0 - 2026-12-11
 
 The first proof of concept.

@@ -40,6 +40,74 @@ enterdb
 	sta	<txtd
 	rts
 
+; =========================================================== menu
+t_ti	fcc	/VECTOR3D-DEMO /
+	fcb	0
+t_cp	fcc	/CPU  /
+	fcb	0
+t_nat	fcc	/ NATIVE MODE/
+	fcb	0
+t_o1	fcc	/1   LINE TEST/
+	fcb	0
+t_o2	fcc	/2   OBJECTS/
+	fcb	0
+t_o3	fcc	/3   MAZE/
+	fcb	0
+t_oc	fcc	/C   LINE COLOUR/
+	fcb	0
+t_ob	fcc	/B   RASTER BARS/
+	fcb	0
+t_ok	fcc	/BREAK GOES BACK TO THIS MENU/
+	fcb	0
+t_os	fcc	"3D VECTOR PROOF OF CONCEPT"
+	fcb	0
+
+m0	jsr	enterdb
+	lda	#BLKA
+	sta	$FFA3
+	TXT	0,1
+	ldy	#t_ti
+	jsr	prt
+	ldy	#verstr
+	jsr	prt
+	TXT	0,2
+	ldy	#t_os
+	jsr	prt
+	TXT	0,4
+	ldy	#t_cp
+	jsr	prt
+	ldy	#cpun
+	tst	<cpu
+	beq	@c
+	ldy	#cpuh
+@c	jsr	prt
+	tst	<cpu
+	beq	@m
+	ldy	#t_nat
+	jsr	prt
+@m	TXT	4,8
+	ldy	#t_o1
+	jsr	prt
+	TXT	4,10
+	ldy	#t_o2
+	jsr	prt
+	TXT	4,12
+	ldy	#t_o3
+	jsr	prt
+	TXT	4,16
+	ldy	#t_oc
+	jsr	prt
+	TXT	4,17
+	ldy	#t_ob
+	jsr	prt
+	TXT	0,21
+	ldy	#t_ok
+	jsr	prt
+@wait	jsr	scankeys
+	jsr	globkeys
+	lbne	mainlp
+	bra	@wait
+
 ; =========================================================== mode 1
 ; Line benchmark. Single buffer (buffer 0 shown and drawn).
 REP	equ	64		; passes per line set
@@ -55,9 +123,9 @@ t_m1n	fcc	/64 PASSES X 32 LINES PER SET/
 	fcb	0
 t_m1n2	fcc	/CYC.PX INCLUDES PER-LINE SETUP/
 	fcb	0
-t_keys	fcc	/1 LINES 2 OBJECTS 3 MAZE/
+t_keys	fcc	/SPACE RUN AGAIN/
 	fcb	0
-t_m1k	fcc	/SPACE RERUN  C COLOUR/
+t_m1k	fcc	/BREAK MENU/
 	fcb	0
 
 m1	jsr	enterdb
@@ -196,13 +264,21 @@ t_full	fcc	/FULL /
 	fcb	0
 t_band	fcc	/BAND /
 	fcb	0
-t_hid	fcc	/ HIDDEN /
+t_hid	fcc	/ HID /
 	fcb	0
 t_on	fcc	/ON /
 	fcb	0
 t_off	fcc	/OFF/
 	fcb	0
-t_m2k	fcc	/SPC OBJ E ERASE H HID T TIME/
+t_spn	fcc	/ SPIN /
+	fcb	0
+t_auto	fcc	/AUTO/
+	fcb	0
+t_hand	fcc	/HAND/
+	fcb	0
+t_m2k	fcc	/ARROWS TURN  A AUTO-SPIN/
+	fcb	0
+t_m2l	fcc	/SPC OBJ E H T  BREAK MENU/
 	fcb	0
 
 m2	jsr	enterdb
@@ -212,8 +288,8 @@ m2	jsr	enterdb
 	jsr	bar
 	tst	<erase
 	bne	@band
-	lda	#24		; full: the whole 3D area, rows 24-183
-	ldb	#183
+	lda	#24		; full: the whole 3D area, rows 24-175
+	ldb	#175
 	jsr	clearband
 	bra	@er
 @band	ldb	<back
@@ -225,10 +301,13 @@ m2	jsr	enterdb
 	jsr	clearband
 @er	lda	#$24
 	jsr	bar
+	tst	<spin
+	beq	@hand
 	lda	<anga
 	adda	#2
 	sta	<anga
 	inc	<angb
+@hand	jsr	steer
 	jsr	buildmat
 	jsr	buildp
 	ldu	#ptab+72
@@ -275,9 +354,19 @@ m2	jsr	enterdb
 	beq	@h1
 	ldy	#t_on
 @h1	jsr	prt
+	ldy	#t_spn
+	jsr	prt
+	ldy	#t_hand
+	tst	<spin
+	beq	@s1
+	ldy	#t_auto
+@s1	jsr	prt
 	jsr	timeline
-	TXT	0,23
+	TXT	0,22
 	ldy	#t_m2k
+	jsr	prt
+	TXT	0,23
+	ldy	#t_m2l
 	jsr	prt
 @nt	jsr	endframe
 	jsr	scankeys
@@ -310,7 +399,53 @@ m2	jsr	enterdb
 @k3	jsr	keyT
 	beq	@k4
 	jsr	starttime
-@k4	jmp	@lp
+@k4	lda	<press+1
+	bita	#$01		; 'A'
+	beq	@k5
+	com	<spin
+	lda	#2
+	sta	<txtd
+@k5	jmp	@lp
+
+; arrows turn the object; steering stops the automatic spin
+STEP	equ	3
+steer	clrb
+	lda	<keys+5
+	bita	#$08		; LEFT
+	beq	@r
+	lda	<anga
+	suba	#STEP
+	sta	<anga
+	incb
+@r	lda	<keys+6
+	bita	#$08		; RIGHT
+	beq	@u
+	lda	<anga
+	adda	#STEP
+	sta	<anga
+	incb
+@u	lda	<keys+3
+	bita	#$08		; UP
+	beq	@d
+	lda	<angb
+	suba	#STEP
+	sta	<angb
+	incb
+@d	lda	<keys+4
+	bita	#$08		; DOWN
+	beq	@x
+	lda	<angb
+	adda	#STEP
+	sta	<angb
+	incb
+@x	tstb
+	beq	@n
+	tst	<spin
+	beq	@n
+	clr	<spin
+	lda	#2
+	sta	<txtd
+@n	rts
 
 setobj	ldx	#objtab
 	ldb	<objn

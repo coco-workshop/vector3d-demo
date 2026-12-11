@@ -12,15 +12,16 @@ It runs on any CoCo 3 with 128K or more, on a 6809 or a 6309. A 6309 is found by
 
 | | |
 |---|---|
-| ![The line test](docs/images/lines.png) | ![A spinning cube](docs/images/cube.png) |
+| ![The main menu](docs/images/menu.png) | ![The line test](docs/images/lines.png) |
+| ![A cube](docs/images/cube.png) | ![The maze](docs/images/maze.png) |
 | ![A dodecahedron, hidden lines removed](docs/images/dodeca.png) | ![The same, as a wireframe](docs/images/dodeca-wire.png) |
 
 ## What's in it
 
-Three modes, each with its own timing on screen:
+A main menu leads to three demos, and BREAK brings you back to it from any of them:
 
 1. **Line test.** Draws 32 lines of each kind (shallow, steep, 45 degrees and vertical) 64 times over and reports the cycles per pixel, plus the time to clear the screen.
-2. **Objects.** A cube, an icosahedron and a dodecahedron spin in front of you, with or without hidden lines, using two ways of erasing the last frame.
+2. **Objects.** A cube, an icosahedron and a dodecahedron, with or without hidden lines. They spin by themselves, or you can turn them with the arrow keys. There are two ways of erasing the last frame to compare.
 3. **Maze.** Walk around a small maze, as you would in a dungeon game, with walls drawn as outlines.
 
 ## Getting started
@@ -33,7 +34,7 @@ Three modes, each with its own timing on screen:
    - **VCC:** insert it in the FD-502's drive 0.
    - **CoCoSDC:** copy it to the card, and type `DRIVE 0,"VECTOR3D.DSK"`.
    - **A real drive:** write it to a 35-track disk.
-3. Type `LOADM"VECTOR"`. It starts by itself.
+3. Type `LOADM"VECTOR"`. It starts by itself, at the main menu.
 
 So far it has been tried only in XRoar, on a 6809 and on a 6309. VCC, a CoCoSDC and real hardware haven't been tried yet.
 
@@ -46,6 +47,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 | Key | Where | What it does |
 |---|---|---|
 | `1` `2` `3` | anywhere | line test, objects, maze |
+| `BREAK` | anywhere | back to the main menu (`Esc` in XRoar) |
 | `C` | anywhere | change the line colour (green, white, yellow, cyan) |
 | `B` | anywhere | raster bars: the border shows how long each stage takes |
 | `T` | objects, maze | time 64 frames without waiting for the screen, and show the cycles per frame |
@@ -53,21 +55,23 @@ It doesn't go back to BASIC: press reset when you've finished.
 | `Space` | objects | next object |
 | `E` | objects | erase by clearing the whole picture area, or only the rows drawn last time |
 | `H` | objects | hidden lines removed, or a wireframe |
+| arrows | objects | turn the object (left and right spin it, up and down tip it); this stops the automatic spin |
+| `A` | objects | automatic spin on or off |
 | arrows | maze | walk and turn |
 
 ## Results so far
 
-Measured in XRoar's emulation (not yet on real hardware), at 1.79 MHz. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
+Measured for v0.2.0 in XRoar's emulation (not yet on real hardware), at 1.79 MHz. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
 
 | | 6809 | 6309 (native mode) |
 |---|---|---|
 | Shallow lines, cycles per pixel | 17.5 | 16.6 |
-| Steep lines, cycles per pixel | 33.2 | 24.9 |
+| Steep lines, cycles per pixel | 33.1 | 24.9 |
 | Clearing the whole screen, cycles | 10,617 | 9,683 |
-| Cube, hidden lines removed, cycles per frame | 25,667 | 22,401 |
-| Dodecahedron, hidden lines removed | 38,268 | 32,668 |
-| Maze, start view | 98,471 | 71,869 |
-| Frame rate: cube / dodecahedron / maze | 57 / 30 / 15 fps | 57 / 30 / 20 fps |
+| Cube, hidden lines removed, cycles per frame | 25,201 | 21,934 |
+| Dodecahedron, hidden lines removed | 38,268 | 32,201 |
+| Maze, start view | 98,004 | 71,869 |
+| Frame rate: cube / dodecahedron / maze | 57 / 29 / 15 fps | 57 / 29 / 20 fps |
 
 One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does, apart from the frames that redraw the text.
 

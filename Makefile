@@ -5,7 +5,7 @@ PYTHON ?= python3
 
 all: build/VECTOR.BIN build/vector3d.dsk
 
-src/gen.asm: tools/gen.py
+src/gen.asm: tools/gen.py VERSION
 	$(PYTHON) tools/gen.py $@
 
 build/VECTOR.BIN: src/main.asm src/modes.asm src/gen.asm

@@ -25,7 +25,7 @@ flip	rmb	1		; 1 = flip requested, IRQ clears
 flipv	rmb	2		; values for $FF9D/$FF9E
 cpu	rmb	1		; 0 = 6809, 1 = 6309 (native mode)
 back	rmb	1		; buffer currently mapped as back buffer
-mode	rmb	1		; 1 lines, 2 objects, 3 maze
+mode	rmb	1		; 0 menu, 1 lines, 2 objects, 3 maze
 rbars	rmb	1		; raster bars on
 colix	rmb	1		; palette choice
 keys	rmb	8		; key matrix, 1 = down (per column)
@@ -125,6 +125,7 @@ btick	rmb	2
 fcyc	rmb	4		; last timing run: cycles per frame
 res	rmb	8		; line test: ticks per set
 txtd	rmb	1		; text rows need redrawing in this many buffers
+spin	rmb	1		; objects: $FF = turn by themselves
 DPEND	equ	*
 
 ; ---------------------------------------------------------------- code
@@ -221,9 +222,11 @@ start	orcc	#$50
 	clr	$FF20
 	lda	#1
 	sta	<hidden
-	lda	#1
-	sta	<mode
+	lda	#$FF
+	sta	<spin
+	clr	<mode		; start at the menu
 mainlp	lda	<mode
+	lbeq	m0
 	cmpa	#1
 	lbeq	m1
 	cmpa	#2
@@ -277,9 +280,15 @@ scankeys
 	sta	$FF02
 	rts
 
-; global keys: 1/2/3 mode, B raster bars, C colour. Z = no mode change.
+; global keys: 1/2/3 mode, BREAK menu, B raster bars, C colour.
+; Z = no mode change.
 globkeys
-	lda	<press+1
+	lda	<press+2
+	bita	#$40		; BREAK
+	beq	@k1
+	clra
+	bra	@set
+@k1	lda	<press+1
 	bita	#$10		; '1'
 	beq	@a
 	lda	#1
@@ -474,7 +483,7 @@ timeline
 ; maze bottom row: timing result and keys
 t_mt	fcc	/T/
 	fcb	0
-t_mk	fcc	/ CYC  ARROWS B C/
+t_mk	fcc	/ CYC   BREAK MENU/
 	fcb	0
 mzline	ldx	#BUF+23*256
 	ldy	#t_mt
@@ -487,12 +496,12 @@ mzline	ldx	#BUF+23*256
 	ldy	#t_mk
 	jmp	prt
 
-; clear the text rows (0-23 and 184-191)
+; clear the objects mode's text rows (0-23 and 176-191)
 cleartext
 	clra
 	ldb	#23
 	jsr	clearband
-	lda	#184
+	lda	#176
 	ldb	#191
 	jmp	clearband
 
