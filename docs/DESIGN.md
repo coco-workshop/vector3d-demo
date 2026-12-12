@@ -215,7 +215,7 @@ flowchart TD
 
 ### Grid mode and its pose tables
 
-In grid mode the camera stands at a cell's centre or 1-3 quarter steps between cells, facing along an axis or turned by a multiple of 8 steps (turns take 8 frames, steps 4), so relative to its cell it is only ever in 11 poses (turned 4 ways). `gbuild` works out every lattice point and its projection for those 11 poses at start-up (22 KB, blocks `$33-$35`; `gbase` says where each pose's table is). Each frame, `gclass` checks whether the camera is in one of them; if so, `gpatch` rewrites the call sites `gps1`-`gps2` and `pjs1`-`pjs5` to use the tables for that facing. See [Grid mode](TECHNICAL.md#grid-mode-key-g).
+In grid mode the camera stands at a cell's centre or 1-3 quarter steps between cells, facing along an axis or turned by a multiple of 8 steps (turns take 8 sub-steps, steps 4, each 2 fields of time), so relative to its cell it is only ever in 11 poses (turned 4 ways). `gbuild` works out every lattice point and its projection for those 11 poses at start-up (22 KB, blocks `$33-$35`; `gbase` says where each pose's table is). Each frame, `gclass` checks whether the camera is in one of them; if so, `gpatch` rewrites the call sites `gps1`-`gps2` and `pjs1`-`pjs5` to use the tables for that facing. See [Grid mode](TECHNICAL.md#grid-mode-key-g).
 
 ```mermaid
 flowchart LR
@@ -279,11 +279,11 @@ Each routine name links to the line where it starts in the source, which GitHub 
 | Routine | File | Does |
 |---|---|---|
 | [`irq`](../src/main.asm#L331) | main | 60 Hz: shows the queued buffer (`pend`) and counts `tick` |
-| [`beginframe`](../src/main.asm#L489) | main | With two buffers, waits until the last frame is on show; works out `dt` (fields since the last frame, at most 8: all motion is scaled by it); maps the back buffer at `$6000` |
-| [`endframe`](../src/main.asm#L525) | main | Ends a frame: a timing run counts down and works out cycles a frame; otherwise queues the buffer (after `pace` at a fixed rate) and moves to the next |
+| [`beginframe`](../src/main.asm#L491) | main | With two buffers, waits until the last frame is on show; works out `dt` (fields since the last frame, at most 8: all motion is scaled by it); maps the back buffer at `$6000` |
+| [`endframe`](../src/main.asm#L527) | main | Ends a frame: a timing run counts down and works out cycles a frame; otherwise queues the buffer (after `pace` at a fixed rate) and moves to the next |
 | [`pace`](../src/main.asm#L457) | main | Fixed frame rate: waits for this frame's field, or counts the frame in `late` |
 | [`ratereset`](../src/main.asm#L473) | main | Starts the fixed-rate timing again from now |
-| [`bar`](../src/main.asm#L1102) | main | Sets the border colour for the raster bars (key R) |
+| [`bar`](../src/main.asm#L1104) | main | Sets the border colour for the raster bars (key R) |
 
 ### Keys
 
@@ -291,65 +291,65 @@ Each routine name links to the line where it starts in the source, which GitHub 
 |---|---|---|
 | [`scankeys`](../src/main.asm#L365) | main | Reads the keyboard matrix into `keys` (held) and `press` (new) |
 | [`globkeys`](../src/main.asm#L392) | main | BREAK, 1, 2, 3, H/ENTER, R, C, F; Z flag clear if the mode changed |
-| [`keyB`](../src/main.asm#L1079), [`keyT`](../src/main.asm#L1094), [`keyP`](../src/main.asm#L1089) | main | Were B, T or P pressed? (B also switches 3 ↔ 2 buffers; the mode then starts again) |
+| [`keyB`](../src/main.asm#L1081), [`keyT`](../src/main.asm#L1096), [`keyP`](../src/main.asm#L1091) | main | Were B, T or P pressed? (B also switches 3 ↔ 2 buffers; the mode then starts again) |
 | [`setcol`](../src/main.asm#L351) | main | Line colour from `pals` (key C) |
 
 ### Clearing and the fence
 
 | Routine | File | Does |
 |---|---|---|
-| [`clearall`](../src/main.asm#L1111) | main | Whole buffer: one 5-byte and 877 7-byte `PSHU`s |
-| [`clearband`](../src/main.asm#L1158) | main | Rows A-B, by jumping into the same pushes at a point from `bandent` |
-| [`boxclr`](../src/main.asm#L963) | main | Rows A-B of the objects' box, 14 or 21 bytes a row |
-| [`cleartext`](../src/main.asm#L947) | main | The objects' text rows (0-23 and 168-191) |
-| [`zsetup`](../src/main.asm#L1004) | main | Sets the objects' box for the zoom (`bxtop`, `bxbot`, `bxc0`, `bxk`, `bxend`) and fences it in all three buffers |
-| [`fence`](../src/main.asm#L1125), [`dotrow`](../src/main.asm#L1140) | main | Dotted rows in all three buffers (maze); one dotted row in the mapped buffer |
+| [`clearall`](../src/main.asm#L1113) | main | Whole buffer: one 5-byte and 877 7-byte `PSHU`s |
+| [`clearband`](../src/main.asm#L1160) | main | Rows A-B, by jumping into the same pushes at a point from `bandent` |
+| [`boxclr`](../src/main.asm#L965) | main | Rows A-B of the objects' box, 14 or 21 bytes a row |
+| [`cleartext`](../src/main.asm#L949) | main | The objects' text rows (0-23 and 168-191) |
+| [`zsetup`](../src/main.asm#L1006) | main | Sets the objects' box for the zoom (`bxtop`, `bxbot`, `bxc0`, `bxk`, `bxend`) and fences it in all three buffers |
+| [`fence`](../src/main.asm#L1127), [`dotrow`](../src/main.asm#L1142) | main | Dotted rows in all three buffers (maze); one dotted row in the mapped buffer |
 
 ### Lines
 
 | Routine | File | Does |
 |---|---|---|
-| [`line`](../src/main.asm#L1607) | main | Any line `lx0,ly0`-`lx1,ly1`: picks shallow, steep or vertical |
-| [`vert`](../src/main.asm#L1658), [`vertn`](../src/main.asm#L1675) | main | Vertical line (`ldyv` + 1 rows) by jumping into unrolled code |
-| [`vfull`](../src/main.asm#L1812) | main | Full-height maze corner line (rows 10-182) |
-| [`shcom`](../src/main.asm#L1707), [`lexit`](../src/main.asm#L1754) | main | Shallow lines: common set-up, and the exit that stores the last byte and undoes the patch |
-| [`stL09`](../src/main.asm#L1771)/[`stR09`](../src/main.asm#L1767), [`stL309`](../src/main.asm#L1794)/[`stR309`](../src/main.asm#L1790) (common part [`stc09`](../src/main.asm#L1774), [`stc309`](../src/main.asm#L1797)) | main | Steep lines going down-left or down-right, for each CPU (called through `v_stL`, `v_stR`). See [Lines](TECHNICAL.md#lines) |
-| [`addr`](../src/main.asm#L1686) | main | Screen address of a pixel |
+| [`line`](../src/main.asm#L1609) | main | Any line `lx0,ly0`-`lx1,ly1`: picks shallow, steep or vertical |
+| [`vert`](../src/main.asm#L1660), [`vertn`](../src/main.asm#L1677) | main | Vertical line (`ldyv` + 1 rows) by jumping into unrolled code |
+| [`vfull`](../src/main.asm#L1814) | main | Full-height maze corner line (rows 10-182) |
+| [`shcom`](../src/main.asm#L1709), [`lexit`](../src/main.asm#L1756) | main | Shallow lines: common set-up, and the exit that stores the last byte and undoes the patch |
+| [`stL09`](../src/main.asm#L1773)/[`stR09`](../src/main.asm#L1769), [`stL309`](../src/main.asm#L1796)/[`stR309`](../src/main.asm#L1792) (common part [`stc09`](../src/main.asm#L1776), [`stc309`](../src/main.asm#L1799)) | main | Steep lines going down-left or down-right, for each CPU (called through `v_stL`, `v_stR`). See [Lines](TECHNICAL.md#lines) |
+| [`addr`](../src/main.asm#L1688) | main | Screen address of a pixel |
 
 ### Maths
 
 | Routine | File | Does |
 |---|---|---|
-| [`smul8`](../src/main.asm#L1433) | main | Signed 8 × 8 |
-| [`umul16`](../src/main.asm#L1447) | main | Unsigned 16 × 16 → 32 |
-| [`udiv`](../src/main.asm#L1476) | main | Unsigned 32 / 16 |
-| [`mdv09`](../src/main.asm#L1497), [`mdv309`](../src/main.asm#L1530) | main | Signed `a × b / c`; the 6309 one uses `MULD` and `DIVQ` (called through `v_mdiv`) |
-| [`prj09`](../src/main.asm#L1541), [`prj309`](../src/main.asm#L1567) | main | Maze projection `(X × RZ) >> 13` (through `v_proj`) |
-| [`sincos`](../src/main.asm#L1579) | main | Sine and cosine of an angle (256 steps a turn), signed 1.7 |
-| [`div10`](../src/main.asm#L624), [`fmt32`](../src/main.asm#L663), [`p32`](../src/main.asm#L644), [`p32l`](../src/main.asm#L650), [`pnum`](../src/main.asm#L1224), [`pdec1`](../src/main.asm#L1269), [`pdec1l`](../src/main.asm#L1252) | main | Numbers to text |
+| [`smul8`](../src/main.asm#L1435) | main | Signed 8 × 8 |
+| [`umul16`](../src/main.asm#L1449) | main | Unsigned 16 × 16 → 32 |
+| [`udiv`](../src/main.asm#L1478) | main | Unsigned 32 / 16 |
+| [`mdv09`](../src/main.asm#L1499), [`mdv309`](../src/main.asm#L1532) | main | Signed `a × b / c`; the 6309 one uses `MULD` and `DIVQ` (called through `v_mdiv`) |
+| [`prj09`](../src/main.asm#L1543), [`prj309`](../src/main.asm#L1569) | main | Maze projection `(X × RZ) >> 13` (through `v_proj`) |
+| [`sincos`](../src/main.asm#L1581) | main | Sine and cosine of an angle (256 steps a turn), signed 1.7 |
+| [`div10`](../src/main.asm#L626), [`fmt32`](../src/main.asm#L665), [`p32`](../src/main.asm#L646), [`p32l`](../src/main.asm#L652), [`pnum`](../src/main.asm#L1226), [`pdec1`](../src/main.asm#L1271), [`pdec1l`](../src/main.asm#L1254) | main | Numbers to text |
 
 ### Text and status
 
 | Routine | File | Does |
 |---|---|---|
-| [`prt`](../src/main.asm#L1183), [`pchr`](../src/main.asm#L1194) | main | String and character at a screen address |
-| [`status`](../src/main.asm#L1293) | main | `BUF:3` |
-| [`pdir`](../src/main.asm#L1347), [`pdirv`](../src/main.asm#L1351), [`dironly`](../src/main.asm#L1369) | main | Maze compass: `DIR:NE`; the point alone; redrawn in place when it changes |
-| [`pfpsl`](../src/main.asm#L1302), [`pfpsv`](../src/main.asm#L1309) | main | `, FPS:58.1`, noting where the figure goes (`fpsat`); the figure alone, padded to 4 characters |
-| [`fpsonly`](../src/main.asm#L1388) | main | Reprints just the FPS figure, in each buffer in turn, after an FPS update (`fpsd`) |
-| [`pcpu`](../src/main.asm#L1398), [`prate`](../src/main.asm#L1419) | main | `CPU:6809`; `RATE:FREE` or `RATE:30` |
-| [`timeline`](../src/main.asm#L696) | main | Objects: `T:` result, `T:RUNNING`, or the P result |
-| [`mzline`](../src/main.asm#L722) | main | Maze bottom row: `T:…, VIEW:7, SMOOTH, H:HELP`, or the P result |
+| [`prt`](../src/main.asm#L1185), [`pchr`](../src/main.asm#L1196) | main | String and character at a screen address |
+| [`status`](../src/main.asm#L1295) | main | `BUF:3` |
+| [`pdir`](../src/main.asm#L1349), [`pdirv`](../src/main.asm#L1353), [`dironly`](../src/main.asm#L1371) | main | Maze compass: `DIR:NE`; the point alone; redrawn in place when it changes |
+| [`pfpsl`](../src/main.asm#L1304), [`pfpsv`](../src/main.asm#L1311) | main | `, FPS:58.1`, noting where the figure goes (`fpsat`); the figure alone, padded to 4 characters |
+| [`fpsonly`](../src/main.asm#L1390) | main | Reprints just the FPS figure, in each buffer in turn, after an FPS update (`fpsd`) |
+| [`pcpu`](../src/main.asm#L1400), [`prate`](../src/main.asm#L1421) | main | `CPU:6809`; `RATE:FREE` or `RATE:30` |
+| [`timeline`](../src/main.asm#L698) | main | Objects: `T:` result, `T:RUNNING`, or the P result |
+| [`mzline`](../src/main.asm#L724) | main | Maze bottom row: `T:…, VIEW:7, SMOOTH, H:HELP`, or the P result |
 
 ### Timing tools
 
 | Routine | File | Does |
 |---|---|---|
-| [`starttime`](../src/main.asm#L605) | main | T: 64 frames timed |
-| [`startprof`](../src/main.asm#L770), [`pphase`](../src/main.asm#L784), [`pnext`](../src/main.asm#L808), [`profrun`](../src/main.asm#L830) | main | P: four passes with stages switched off |
-| [`unpatch`](../src/main.asm#L815) | main | Puts back the bytes P wrote `RTS` over |
-| [`pmk`](../src/main.asm#L903), [`profline`](../src/main.asm#L942) | main | P result to text once; prints it |
-| [`sub32`](../src/main.asm#L887) | main | 32-bit subtract for the stage figures |
+| [`starttime`](../src/main.asm#L607) | main | T: 64 frames timed |
+| [`startprof`](../src/main.asm#L772), [`pphase`](../src/main.asm#L786), [`pnext`](../src/main.asm#L810), [`profrun`](../src/main.asm#L832) | main | P: four passes with stages switched off |
+| [`unpatch`](../src/main.asm#L817) | main | Puts back the bytes P wrote `RTS` over |
+| [`pmk`](../src/main.asm#L905), [`profline`](../src/main.asm#L944) | main | P result to text once; prints it |
+| [`sub32`](../src/main.asm#L889) | main | 32-bit subtract for the stage figures |
 
 ### Objects
 
@@ -391,7 +391,8 @@ Each routine name links to the line where it starts in the source, which GitHub 
 | Quantity | Format |
 |---|---|
 | Maze positions (`pxf`, `pzf`) | 12.4 fixed point: world units × 16; a cell is 64 units |
-| Angles (`yaw`, `anga`, `angb`) | 256 steps a turn |
+| Angles (`yaw`, `anga`, `angb`) | 256 steps a turn; smooth turning keeps a fraction byte after `yaw` (`yawf`), so `yaw:yawf` is 8.8 |
+| Motion time (`dt`) | 60 Hz fields since the last frame began, 0-8 (1 during a T or P run) |
 | Sine, cosine, matrix entries | signed 1.7 (±127) |
 | Object coordinates | signed 8-bit integers (±64 at zoom 3) |
 | Maze reciprocal `rztab` | `131072 / (Z >> 3)`, capped |

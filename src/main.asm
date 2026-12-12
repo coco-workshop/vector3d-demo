@@ -157,8 +157,8 @@ frate	rmb	1		; fixed frame rate: 0 free, else fields per frame
 nextq	rmb	2		; fixed rate: field at which the next frame may go
 late	rmb	2		; fixed rate: frames that missed their field
 gmode	rmb	1		; maze: 0 smooth, 1 grid steps
-ganim	rmb	1		; maze grid: frames left in this step or turn
-gdx	rmb	2		; maze grid: per-frame change of x, z, yaw
+ganim	rmb	1		; maze grid: sub-steps left in this step or turn
+gdx	rmb	2		; maze grid: change of x, z, yaw per sub-step
 gdz	rmb	2
 gdy	rmb	1
 gready	rmb	1		; grid pose tables built
@@ -480,7 +480,9 @@ ratereset
 	rts
 
 ; ---------------------------------------------------------------- frames
-; Wait until the last flip happened, then map the new back buffer.
+; Wait until the last flip happened, work out dt (fields of time since
+; the last frame began: all motion is scaled by it, so speeds don't
+; depend on the frame rate), then map the new back buffer.
 ; Every demo frame is: beginframe, clear, draw, (text), endframe.
 ; With three buffers there's always a free one (<back> is neither shown
 ; nor queued), so nothing waits here. With two, the one to draw into is

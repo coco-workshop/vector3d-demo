@@ -16,6 +16,8 @@
 #   run.py grid [6809|6309|both] [depth]
 #                                   grid mode: every pose, timed, and the
 #                                   pictures with the pose tables on and off
+#   run.py speed [6809|6309|both]   motion per field of time at every buffer
+#                                   and rate setting (must not depend on them)
 
 import json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -226,6 +228,75 @@ def rates(cpu, sweep, out, depth=4, n=30):
     json.dump(res, open(out, 'w'))
 
 
+# Expected motion per 60 Hz field (v1.0.0): (what, per field, tolerance)
+SPEEDS = {'spin': 2.0, 'steer': -3.0, 'turn': 1.5, 'walk': 4 * 127 / 32, 'grid': 4.0}
+
+
+def speed(cpu):
+    """Hold keys (by setting their bits just before the movement code) and
+    measure how far things move per field of time, at two and three buffers
+    and free, 30, 20 and 15 fps. spin/steer: object angle; turn: smooth yaw
+    (with its fraction byte); walk: z in 1/16 units along +z, divided by the
+    fields (dt) the frames used; grid: yaw of grid turns. Returns failures."""
+    d = Demo(BUILD, DSK, cpu)
+    S, r = d.S, d.r
+    bad = 0
+    try:
+        for kind, fields in (('spin', 360), ('steer', 360), ('turn', 360), ('walk', 60), ('grid', 360)):
+            for nb in (3, 2):
+                for rate in (0, 2, 3, 4):
+                    if kind in ('spin', 'steer'):
+                        d.mode(2, 0, 0, 1, nbuf=nb, frate=rate)
+                        d.wb(S['spin'], 255 if kind == 'spin' else 0)
+                        hook, get, mask = S['steer'], lambda: d.rd(S['anga']), 0xFF
+                    else:
+                        d.wb(S['gmode'], 255 if kind == 'grid' else 0)
+                        d.mode(3, nbuf=nb, frate=rate)
+                        d.view(96 * 16, 96 * 16, 0)      # cell (1,1), facing +z
+                        d.wb(S['yawf'], 0)
+                        hook = S['gridcam'] if kind == 'grid' else S['movecam']
+                        if kind == 'walk':
+                            get, mask = (lambda: d.w(S['pzf'])), 0xFFFF
+                        else:
+                            get, mask = (lambda: d.w(S['yaw'])), 0xFFFF   # yaw:yawf
+                    key = {'steer': (5, 8), 'turn': (6, 8), 'grid': (6, 8), 'walk': (3, 8)}.get(kind)
+                    d.ticks(30)
+                    r.stop()
+                    r.cmd('Z0,%x,1' % hook)
+                    t0 = prev = None
+                    moved = 0
+                    dts = []
+                    while True:
+                        r._pkt('c'); r._read(); r.running = False
+                        if key:
+                            d.wb(S['keys'] + key[0], d.rd(S['keys'] + key[0]) | key[1])
+                        t, v = d.w(S['tick']), get()
+                        dts.append(d.rd(S['dt']))
+                        if t0 is None:
+                            t0, prev = t, v
+                            continue
+                        dv = (v - prev) & mask
+                        if dv > mask // 2:
+                            dv -= mask + 1
+                        moved += dv
+                        prev = v
+                        if (t - t0) & 0xFFFF >= fields:
+                            break
+                    r.cmd('z0,%x,1' % hook)
+                    if kind in ('turn', 'grid'):
+                        moved /= 256                         # yaw:yawf -> yaw steps
+                    per = moved / sum(dts[:-1])              # the moves used these dts
+                    want = SPEEDS[kind]
+                    ok = abs(per - want) <= 0.02 * abs(want)
+                    bad += not ok
+                    print('%s %-5s %d buffers, rate %-4s %8.3f a field (want %.3f) %s'
+                          % (cpu, kind, nb, ['free', '', '30', '20', '15'][rate], per, want,
+                             'ok' if ok else 'WRONG'), flush=True)
+    finally:
+        d.close()
+    return bad
+
+
 def pics():
     out = os.path.join(ROOT, 'docs', 'images')
     for cpu in ('6809', '6309'):
@@ -296,6 +367,8 @@ if __name__ == '__main__':
         depth = int(sys.argv[3]) if len(sys.argv) > 3 else 4
         for c in cpus(sys.argv[2] if len(sys.argv) > 2 else '6809'):
             rates(c, 'grid-%s-d%d.json' % (c, depth), 'rates-%s-d%d.json' % (c, depth), depth)
+    elif what == 'speed':
+        sys.exit(1 if sum(speed(c) for c in cpus(arg)) else 0)
     elif what == 'grid':
         depth = int(sys.argv[3]) if len(sys.argv) > 3 else 7
         for c in cpus(arg):

@@ -292,8 +292,8 @@ t_m2l	fcc	/O:OBJ, H:HELP, BREAK:MENU/
 	fcb	0
 
 ; Objects. Per frame: clear (the whole box, or only the rows drawn in
-; this buffer last time), turn (spin or arrows), build the matrix and
-; the product table, run the object's compiled vertex code to get the
+; this buffer last time), turn (spin or arrows, by dt fields of time),
+; build the matrix and the product table, run the object's compiled vertex code to get the
 ; screen positions, find which faces face us, draw the edges, and keep
 ; the rows used for the next band erase of this buffer.
 ; bar calls mark the stages for the raster bars (key R): blue clear,

@@ -34,6 +34,7 @@ export XROAR_ROMS=/path/to/roms
 | `make pics` | Re-takes the pictures in `docs/images` (all but the raster bars) | about 5 seconds |
 | `run.py grid [cpu] [depth]` | Grid mode: every pose (4,814 in this map), timed with T, and drawn with the grid pose tables on and off, which must give the same picture. Writes `grid-<cpu>-d<depth>.json` and prints the median, worst and how many fit 2 and 3 fields | about 5 minutes per CPU and depth |
 | `run.py corners [cpu] [depth]` | Grid mode, every pose: counts lines that overshoot a corner line or stop one pixel short of it (see [TECHNICAL.md](TECHNICAL.md#corners-v100)). A heuristic: look at flagged poses before calling them faults. Writes `corners-<cpu>-d<depth>.json` | about 1 minute per CPU and depth |
+| `run.py speed [cpu]` | Motion per field of time: holds the keys (spin, steer, smooth turn and walk, grid turns) at two and three buffers and free, 30, 20 and 15 fps, and checks each is within 2% of its expected speed (see [TECHNICAL.md](TECHNICAL.md#speed-doesnt-depend-on-the-frame-rate-v100)). Walking is divided by the fields its frames were given (`dt`), so the window's ends don't blur it | a few minutes per CPU |
 | `run.py rates [cpu] [depth]` | Fixed frame rates as the program runs them, text included: late frames over 240 fields at the 30 slowest and 30 random poses of a `grid` run's JSON (in the current folder), at 15 and 20 fps (6809) or 20 and 30 fps (6309) | about 5 minutes per CPU |
 
 `run.py check 6809` or `run.py bench 6309` runs one CPU.
