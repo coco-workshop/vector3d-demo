@@ -106,6 +106,9 @@ onvert	rmb	1
 pxf	rmb	2		; camera x, z in 12.4 world units
 pzf	rmb	2
 yaw	rmb	1
+yawf	rmb	1		; smooth mode: fraction of yaw (turns 1.5 steps a field)
+mrx	rmb	1		; smooth mode: x and z steps' remainders (0-31,
+mrz	rmb	1		; 1/32 of a 12.4 step), carried to the next frame
 camx	rmb	2		; integer units
 camz	rmb	2
 ci	rmb	1		; camera's cell (column i, row j of the map)
@@ -182,6 +185,10 @@ fpsat	rmb	2		; its screen address (set by a full text redraw)
 dirlast	rmb	1		; maze: compass point last drawn (0-7)
 dird	rmb	1		; maze: compass needs redrawing in this many buffers
 dirat	rmb	2		; its screen address
+mtick	rmb	2		; tick at the last beginframe
+dt	rmb	1		; fields since the frame before (0-8): motion is
+				; scaled by it, so speeds don't depend on frame rate
+gacc	rmb	1		; maze grid: fields not yet used for a sub-step
 DPEND	equ	*
 
 ; ---------------------------------------------------------------- code
@@ -487,7 +494,20 @@ beginframe
 	beq	@m
 @w	tst	<pend
 	bpl	@w
-@m	lda	<back
+@m	ldx	<tick		; dt = fields since the last frame began,
+	tfr	x,d		; at most 8 (after a pause, or a slow
+	subd	<mtick		; frame, don't jump far: 8 fields keeps a
+	stx	<mtick		; maze step inside the collision radius)
+	tsta
+	bne	@big
+	cmpb	#8
+	bls	@dt
+@big	ldb	#8
+@dt	tst	<bench		; a T or P run turns the object 1 frame's worth
+	beq	@st		; per frame, as before v1.0.0, so its timings
+	ldb	#1		; cover the same angles at any speed
+@st	stb	<dt
+	lda	<back
 	adda	#BLKA		; buffer 0-2 -> physical block $30-$32
 	sta	$FFA3		; mapped at $6000: all drawing goes there
 	lda	#$02

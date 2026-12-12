@@ -26,7 +26,7 @@ A main menu leads to three demos, and BREAK brings you back to it from any of th
 2. **Objects.** A cube, an icosahedron and a dodecahedron, with or without hidden lines, at three sizes (Z). They spin by themselves, or you can turn them with the arrow keys. There are two ways of erasing the last frame to compare.
 3. **Maze.** Walk around a small maze, as you would in a dungeon game, with walls drawn as outlines: smoothly, or in grid steps and 90° turns (G), with a choice of how deep the view goes (V).
 
-The frame rate can be left free or fixed at 60, 30, 20 or 15 frames a second (F). A dotted outline marks the area each demo draws in; it's drawn once, not every frame.
+The frame rate can be left free or fixed at 60, 30, 20 or 15 frames a second (F). Things move at the same speed whatever the frame rate: a slower setting shows fewer, bigger steps. A dotted outline marks the area each demo draws in; it's drawn once, not every frame.
 
 ## Getting started
 
@@ -65,7 +65,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 | `Z` | objects | zoom: three sizes (1.0, 1.3 and 1.6 times); the dotted box shows the area each one can reach |
 | arrows | objects | turn the object (left and right spin it, up and down tip it); this stops the automatic spin |
 | `A` | objects | automatic spin on or off |
-| arrows | maze | walk and turn; in grid mode, step one cell (4 frames) or turn 90° (8 frames) |
+| arrows | maze | walk and turn; in grid mode, step one cell (0.13 s) or turn 90° (0.27 s) |
 | `G` | maze | smooth movement or grid steps |
 | `V` | maze | view depth: 7, 5, 4 or 3 portals (the bottom line shows `VIEW:7`) |
 | `F` | anywhere | frame rate: free, or fixed at 60, 30, 20 or 15 frames a second (`RATE:30` on the status line) |
@@ -80,11 +80,11 @@ Measured for v1.0.0 in XRoar's emulation, at 1.79 MHz. On an original Tandy CoCo
 | Steep lines, cycles per pixel | 32.8 | 24.7 |
 | Setting up a line, cycles | 394 | 321 |
 | Clearing the whole screen, cycles | 10,617 | 9,683 |
-| Cube, hidden lines removed, cycles per frame (zoom 1 / zoom 3) | 19,600 / 26,134 | 16,334 / 22,401 |
-| Dodecahedron, hidden lines removed (zoom 1 / zoom 3) | 31,734 / 39,201 | 26,134 / 32,668 |
+| Cube, hidden lines removed, cycles per frame (zoom 1 / zoom 3) | 19,600 / 26,134 | 16,334 / 21,934 |
+| Dodecahedron, hidden lines removed (zoom 1 / zoom 3) | 31,268 / 38,735 | 26,134 / 32,668 |
 | Maze, start view (smooth mode) | 76,536 | 56,002 |
 | Frame rate, three buffers: cube / dodecahedron / maze (zoom 1) | 60 / 56 / 23 fps | 60 / 60 / 32 fps |
-| Frame rate, two buffers: cube / dodecahedron / maze (zoom 1) | 60 / 33 / 20 fps | 60 / 60 / 30 fps |
+| Frame rate, two buffers: cube / dodecahedron / maze (zoom 1) | 60 / 34 / 20 fps | 60 / 60 / 30 fps |
 
 Grid mode, every one of its 4,814 poses timed: with the maze drawn 4 cells deep (V4), every pose of this map fits in four fields on a 6809 and three on a 6309. Run with the text as well, a fixed **15 fps on a 6809** and **20 fps on a 6309** lost no frames at the 30 slowest poses. At the full depth of 7, the slowest poses take up to 181,541 cycles on a 6809 (six fields). Details in [docs/TECHNICAL.md](docs/TECHNICAL.md#grid-mode-key-g).
 
@@ -96,7 +96,7 @@ Where a frame's time goes, from the P key (6809, share of the frame):
 | Dodecahedron, zoom 1 | 10% | 34% | 56% |
 | Maze, start view | 12% | 19% | 69% |
 
-One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does (59.7 measured, at every zoom). With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 33 to 56 frames a second on a 6809.
+One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does (59.7 measured, at every zoom). With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 34 to 56 frames a second on a 6809.
 
 ## Building
 

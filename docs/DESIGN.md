@@ -180,7 +180,7 @@ flowchart TD
     G & G2 --> H[endframe]
     H --> I[scankeys, globkeys]
     I --> J{Grid mode?}
-    J -- yes --> K[gridcam: step or turn in 4 frames]
+    J -- yes --> K[gridcam: sub-steps of a step or turn,<br/>one per 2 fields of dt]
     J -- no --> L[movecam: walk and turn,<br/>collision with tryx / tryz]
     K & L --> M["G, V, T, P, B"]
     M --> A
@@ -265,126 +265,126 @@ Each routine name links to the line where it starts in the source, which GitHub 
 
 | Routine | File | Does |
 |---|---|---|
-| [`start`](../src/main.asm#L202) | main | Copies the help pages, detects the CPU, sets up the GIME, interrupt and pose tables, starts at the menu |
-| [`mainlp`](../src/main.asm#L306) | main | Puts back profile patches, jumps to the current mode |
+| [`start`](../src/main.asm#L209) | main | Copies the help pages, detects the CPU, sets up the GIME, interrupt and pose tables, starts at the menu |
+| [`mainlp`](../src/main.asm#L313) | main | Puts back profile patches, jumps to the current mode |
 | [`enterdb`](../src/modes.asm#L24) | modes | Starts a mode: ends any profile, clears the three buffers, shows buffer 0, resets frame counters and the fixed-rate timing |
-| [`m0`](../src/modes.asm#L67) | modes | Menu |
-| [`m1`](../src/modes.asm#L128), [`m1res`](../src/modes.asm#L186), [`m1show`](../src/modes.asm#L181) | modes | Line test; its results; its results again after the help page |
-| [`m2`](../src/modes.asm#L300) | modes | Objects loop |
-| [`m3`](../src/modes.asm#L883) | modes | Maze loop |
-| [`m4`](../src/modes.asm#L2215) | modes | Help page for the demo in `helpfor`; any key goes back |
+| [`m0`](../src/modes.asm#L68) | modes | Menu |
+| [`m1`](../src/modes.asm#L129), [`m1res`](../src/modes.asm#L187), [`m1show`](../src/modes.asm#L182) | modes | Line test; its results; its results again after the help page |
+| [`m2`](../src/modes.asm#L301) | modes | Objects loop |
+| [`m3`](../src/modes.asm#L911) | modes | Maze loop |
+| [`m4`](../src/modes.asm#L2257) | modes | Help page for the demo in `helpfor`; any key goes back |
 
 ### Frames, interrupt and rate
 
 | Routine | File | Does |
 |---|---|---|
-| [`irq`](../src/main.asm#L324) | main | 60 Hz: shows the queued buffer (`pend`) and counts `tick` |
-| [`beginframe`](../src/main.asm#L482) | main | With two buffers, waits until the last frame is on show; maps the back buffer at `$6000` |
-| [`endframe`](../src/main.asm#L505) | main | Ends a frame: a timing run counts down and works out cycles a frame; otherwise queues the buffer (after `pace` at a fixed rate) and moves to the next |
-| [`pace`](../src/main.asm#L450) | main | Fixed frame rate: waits for this frame's field, or counts the frame in `late` |
-| [`ratereset`](../src/main.asm#L466) | main | Starts the fixed-rate timing again from now |
-| [`bar`](../src/main.asm#L1082) | main | Sets the border colour for the raster bars (key R) |
+| [`irq`](../src/main.asm#L331) | main | 60 Hz: shows the queued buffer (`pend`) and counts `tick` |
+| [`beginframe`](../src/main.asm#L489) | main | With two buffers, waits until the last frame is on show; works out `dt` (fields since the last frame, at most 8: all motion is scaled by it); maps the back buffer at `$6000` |
+| [`endframe`](../src/main.asm#L525) | main | Ends a frame: a timing run counts down and works out cycles a frame; otherwise queues the buffer (after `pace` at a fixed rate) and moves to the next |
+| [`pace`](../src/main.asm#L457) | main | Fixed frame rate: waits for this frame's field, or counts the frame in `late` |
+| [`ratereset`](../src/main.asm#L473) | main | Starts the fixed-rate timing again from now |
+| [`bar`](../src/main.asm#L1102) | main | Sets the border colour for the raster bars (key R) |
 
 ### Keys
 
 | Routine | File | Does |
 |---|---|---|
-| [`scankeys`](../src/main.asm#L358) | main | Reads the keyboard matrix into `keys` (held) and `press` (new) |
-| [`globkeys`](../src/main.asm#L385) | main | BREAK, 1, 2, 3, H/ENTER, R, C, F; Z flag clear if the mode changed |
-| [`keyB`](../src/main.asm#L1059), [`keyT`](../src/main.asm#L1074), [`keyP`](../src/main.asm#L1069) | main | Were B, T or P pressed? (B also switches 3 ↔ 2 buffers; the mode then starts again) |
-| [`setcol`](../src/main.asm#L344) | main | Line colour from `pals` (key C) |
+| [`scankeys`](../src/main.asm#L365) | main | Reads the keyboard matrix into `keys` (held) and `press` (new) |
+| [`globkeys`](../src/main.asm#L392) | main | BREAK, 1, 2, 3, H/ENTER, R, C, F; Z flag clear if the mode changed |
+| [`keyB`](../src/main.asm#L1079), [`keyT`](../src/main.asm#L1094), [`keyP`](../src/main.asm#L1089) | main | Were B, T or P pressed? (B also switches 3 ↔ 2 buffers; the mode then starts again) |
+| [`setcol`](../src/main.asm#L351) | main | Line colour from `pals` (key C) |
 
 ### Clearing and the fence
 
 | Routine | File | Does |
 |---|---|---|
-| [`clearall`](../src/main.asm#L1091) | main | Whole buffer: one 5-byte and 877 7-byte `PSHU`s |
-| [`clearband`](../src/main.asm#L1138) | main | Rows A-B, by jumping into the same pushes at a point from `bandent` |
-| [`boxclr`](../src/main.asm#L943) | main | Rows A-B of the objects' box, 14 or 21 bytes a row |
-| [`cleartext`](../src/main.asm#L927) | main | The objects' text rows (0-23 and 168-191) |
-| [`zsetup`](../src/main.asm#L984) | main | Sets the objects' box for the zoom (`bxtop`, `bxbot`, `bxc0`, `bxk`, `bxend`) and fences it in all three buffers |
-| [`fence`](../src/main.asm#L1105), [`dotrow`](../src/main.asm#L1120) | main | Dotted rows in all three buffers (maze); one dotted row in the mapped buffer |
+| [`clearall`](../src/main.asm#L1111) | main | Whole buffer: one 5-byte and 877 7-byte `PSHU`s |
+| [`clearband`](../src/main.asm#L1158) | main | Rows A-B, by jumping into the same pushes at a point from `bandent` |
+| [`boxclr`](../src/main.asm#L963) | main | Rows A-B of the objects' box, 14 or 21 bytes a row |
+| [`cleartext`](../src/main.asm#L947) | main | The objects' text rows (0-23 and 168-191) |
+| [`zsetup`](../src/main.asm#L1004) | main | Sets the objects' box for the zoom (`bxtop`, `bxbot`, `bxc0`, `bxk`, `bxend`) and fences it in all three buffers |
+| [`fence`](../src/main.asm#L1125), [`dotrow`](../src/main.asm#L1140) | main | Dotted rows in all three buffers (maze); one dotted row in the mapped buffer |
 
 ### Lines
 
 | Routine | File | Does |
 |---|---|---|
-| [`line`](../src/main.asm#L1587) | main | Any line `lx0,ly0`-`lx1,ly1`: picks shallow, steep or vertical |
-| [`vert`](../src/main.asm#L1638), [`vertn`](../src/main.asm#L1655) | main | Vertical line (`ldyv` + 1 rows) by jumping into unrolled code |
-| [`vfull`](../src/main.asm#L1792) | main | Full-height maze corner line (rows 10-182) |
-| [`shcom`](../src/main.asm#L1687), [`lexit`](../src/main.asm#L1734) | main | Shallow lines: common set-up, and the exit that stores the last byte and undoes the patch |
-| [`stL09`](../src/main.asm#L1751)/[`stR09`](../src/main.asm#L1747), [`stL309`](../src/main.asm#L1774)/[`stR309`](../src/main.asm#L1770) (common part [`stc09`](../src/main.asm#L1754), [`stc309`](../src/main.asm#L1777)) | main | Steep lines going down-left or down-right, for each CPU (called through `v_stL`, `v_stR`). See [Lines](TECHNICAL.md#lines) |
-| [`addr`](../src/main.asm#L1666) | main | Screen address of a pixel |
+| [`line`](../src/main.asm#L1607) | main | Any line `lx0,ly0`-`lx1,ly1`: picks shallow, steep or vertical |
+| [`vert`](../src/main.asm#L1658), [`vertn`](../src/main.asm#L1675) | main | Vertical line (`ldyv` + 1 rows) by jumping into unrolled code |
+| [`vfull`](../src/main.asm#L1812) | main | Full-height maze corner line (rows 10-182) |
+| [`shcom`](../src/main.asm#L1707), [`lexit`](../src/main.asm#L1754) | main | Shallow lines: common set-up, and the exit that stores the last byte and undoes the patch |
+| [`stL09`](../src/main.asm#L1771)/[`stR09`](../src/main.asm#L1767), [`stL309`](../src/main.asm#L1794)/[`stR309`](../src/main.asm#L1790) (common part [`stc09`](../src/main.asm#L1774), [`stc309`](../src/main.asm#L1797)) | main | Steep lines going down-left or down-right, for each CPU (called through `v_stL`, `v_stR`). See [Lines](TECHNICAL.md#lines) |
+| [`addr`](../src/main.asm#L1686) | main | Screen address of a pixel |
 
 ### Maths
 
 | Routine | File | Does |
 |---|---|---|
-| [`smul8`](../src/main.asm#L1413) | main | Signed 8 × 8 |
-| [`umul16`](../src/main.asm#L1427) | main | Unsigned 16 × 16 → 32 |
-| [`udiv`](../src/main.asm#L1456) | main | Unsigned 32 / 16 |
-| [`mdv09`](../src/main.asm#L1477), [`mdv309`](../src/main.asm#L1510) | main | Signed `a × b / c`; the 6309 one uses `MULD` and `DIVQ` (called through `v_mdiv`) |
-| [`prj09`](../src/main.asm#L1521), [`prj309`](../src/main.asm#L1547) | main | Maze projection `(X × RZ) >> 13` (through `v_proj`) |
-| [`sincos`](../src/main.asm#L1559) | main | Sine and cosine of an angle (256 steps a turn), signed 1.7 |
-| [`div10`](../src/main.asm#L604), [`fmt32`](../src/main.asm#L643), [`p32`](../src/main.asm#L624), [`p32l`](../src/main.asm#L630), [`pnum`](../src/main.asm#L1204), [`pdec1`](../src/main.asm#L1249), [`pdec1l`](../src/main.asm#L1232) | main | Numbers to text |
+| [`smul8`](../src/main.asm#L1433) | main | Signed 8 × 8 |
+| [`umul16`](../src/main.asm#L1447) | main | Unsigned 16 × 16 → 32 |
+| [`udiv`](../src/main.asm#L1476) | main | Unsigned 32 / 16 |
+| [`mdv09`](../src/main.asm#L1497), [`mdv309`](../src/main.asm#L1530) | main | Signed `a × b / c`; the 6309 one uses `MULD` and `DIVQ` (called through `v_mdiv`) |
+| [`prj09`](../src/main.asm#L1541), [`prj309`](../src/main.asm#L1567) | main | Maze projection `(X × RZ) >> 13` (through `v_proj`) |
+| [`sincos`](../src/main.asm#L1579) | main | Sine and cosine of an angle (256 steps a turn), signed 1.7 |
+| [`div10`](../src/main.asm#L624), [`fmt32`](../src/main.asm#L663), [`p32`](../src/main.asm#L644), [`p32l`](../src/main.asm#L650), [`pnum`](../src/main.asm#L1224), [`pdec1`](../src/main.asm#L1269), [`pdec1l`](../src/main.asm#L1252) | main | Numbers to text |
 
 ### Text and status
 
 | Routine | File | Does |
 |---|---|---|
-| [`prt`](../src/main.asm#L1163), [`pchr`](../src/main.asm#L1174) | main | String and character at a screen address |
-| [`status`](../src/main.asm#L1273) | main | `BUF:3` |
-| [`pdir`](../src/main.asm#L1327), [`pdirv`](../src/main.asm#L1331), [`dironly`](../src/main.asm#L1349) | main | Maze compass: `DIR:NE`; the point alone; redrawn in place when it changes |
-| [`pfpsl`](../src/main.asm#L1282), [`pfpsv`](../src/main.asm#L1289) | main | `, FPS:58.1`, noting where the figure goes (`fpsat`); the figure alone, padded to 4 characters |
-| [`fpsonly`](../src/main.asm#L1368) | main | Reprints just the FPS figure, in each buffer in turn, after an FPS update (`fpsd`) |
-| [`pcpu`](../src/main.asm#L1378), [`prate`](../src/main.asm#L1399) | main | `CPU:6809`; `RATE:FREE` or `RATE:30` |
-| [`timeline`](../src/main.asm#L676) | main | Objects: `T:` result, `T:RUNNING`, or the P result |
-| [`mzline`](../src/main.asm#L702) | main | Maze bottom row: `T:…, VIEW:7, SMOOTH, H:HELP`, or the P result |
+| [`prt`](../src/main.asm#L1183), [`pchr`](../src/main.asm#L1194) | main | String and character at a screen address |
+| [`status`](../src/main.asm#L1293) | main | `BUF:3` |
+| [`pdir`](../src/main.asm#L1347), [`pdirv`](../src/main.asm#L1351), [`dironly`](../src/main.asm#L1369) | main | Maze compass: `DIR:NE`; the point alone; redrawn in place when it changes |
+| [`pfpsl`](../src/main.asm#L1302), [`pfpsv`](../src/main.asm#L1309) | main | `, FPS:58.1`, noting where the figure goes (`fpsat`); the figure alone, padded to 4 characters |
+| [`fpsonly`](../src/main.asm#L1388) | main | Reprints just the FPS figure, in each buffer in turn, after an FPS update (`fpsd`) |
+| [`pcpu`](../src/main.asm#L1398), [`prate`](../src/main.asm#L1419) | main | `CPU:6809`; `RATE:FREE` or `RATE:30` |
+| [`timeline`](../src/main.asm#L696) | main | Objects: `T:` result, `T:RUNNING`, or the P result |
+| [`mzline`](../src/main.asm#L722) | main | Maze bottom row: `T:…, VIEW:7, SMOOTH, H:HELP`, or the P result |
 
 ### Timing tools
 
 | Routine | File | Does |
 |---|---|---|
-| [`starttime`](../src/main.asm#L585) | main | T: 64 frames timed |
-| [`startprof`](../src/main.asm#L750), [`pphase`](../src/main.asm#L764), [`pnext`](../src/main.asm#L788), [`profrun`](../src/main.asm#L810) | main | P: four passes with stages switched off |
-| [`unpatch`](../src/main.asm#L795) | main | Puts back the bytes P wrote `RTS` over |
-| [`pmk`](../src/main.asm#L883), [`profline`](../src/main.asm#L922) | main | P result to text once; prints it |
-| [`sub32`](../src/main.asm#L867) | main | 32-bit subtract for the stage figures |
+| [`starttime`](../src/main.asm#L605) | main | T: 64 frames timed |
+| [`startprof`](../src/main.asm#L770), [`pphase`](../src/main.asm#L784), [`pnext`](../src/main.asm#L808), [`profrun`](../src/main.asm#L830) | main | P: four passes with stages switched off |
+| [`unpatch`](../src/main.asm#L815) | main | Puts back the bytes P wrote `RTS` over |
+| [`pmk`](../src/main.asm#L903), [`profline`](../src/main.asm#L942) | main | P result to text once; prints it |
+| [`sub32`](../src/main.asm#L887) | main | 32-bit subtract for the stage figures |
 
 ### Objects
 
 | Routine | File | Does |
 |---|---|---|
-| [`setobj`](../src/modes.asm#L534) | modes | Object pointers from `objtab`, value table for the zoom |
-| [`steer`](../src/modes.asm#L470) | modes | Arrow keys turn the object (and stop the spin) |
-| [`buildmat`](../src/modes.asm#L567) | modes | Rotation matrix `Rx(b) × Ry(a)` |
-| [`buildp`](../src/modes.asm#L622) | modes | `ptab` = matrix entries × the object's values |
+| [`setobj`](../src/modes.asm#L543) | modes | Object pointers from `objtab`, value table for the zoom |
+| [`steer`](../src/modes.asm#L475) | modes | Arrow keys turn the object, 3 steps per field of `dt` (and stop the spin) |
+| [`buildmat`](../src/modes.asm#L576) | modes | Rotation matrix `Rx(b) × Ry(a)` |
+| [`buildp`](../src/modes.asm#L631) | modes | `ptab` = matrix entries × the object's values |
 | [`ox_cube`](../tools/gen.py#L293), [`ox_icosa`](../tools/gen.py#L293), [`ox_dodeca`](../tools/gen.py#L293) | gen | Compiled vertices → screen positions in `scr` |
-| [`vbox`](../src/modes.asm#L512) | modes | Rows the object uses this frame (for band erase) |
-| [`faces`](../src/modes.asm#L647) | modes | Which faces face you (`vis`) |
-| [`edges`](../src/modes.asm#L718) | modes | Draws the edges |
+| [`vbox`](../src/modes.asm#L521) | modes | Rows the object uses this frame (for band erase) |
+| [`faces`](../src/modes.asm#L656) | modes | Which faces face you (`vis`) |
+| [`edges`](../src/modes.asm#L727) | modes | Draws the edges |
 
 ### Maze
 
 | Routine | File | Does |
 |---|---|---|
-| [`campre`](../src/modes.asm#L1001) | modes | Per frame: trig, camera cell, lattice origin, `tabC`/`tabS` (`filltab`) |
-| [`visit`](../src/modes.asm#L1528) | modes | Portal renderer for one cell |
-| [`dowall`](../src/modes.asm#L1572), [`cornerf`](../src/modes.asm#L1607) | modes | A wall with its corner flags |
-| [`wall`](../src/modes.asm#L1733) | modes | Near clip, project, clip to the window, draw a wall's lines |
-| [`nearcorner`](../src/modes.asm#L1712) | modes | Full-height corner line for a wall end nearer than the near plane |
-| [`doport`](../src/modes.asm#L1909) | modes | Narrows the window to an opening and recurses |
-| [`edgepts`](../src/modes.asm#L1489) | modes | The two lattice points of a cell's side |
-| [`getpt`](../src/modes.asm#L1441)/[`getpc`](../src/modes.asm#L1442), [`projx`](../src/modes.asm#L1675)/[`projc`](../src/modes.asm#L1676) | modes | Lattice point and projection, computed |
-| [`nclip`](../src/modes.asm#L1621) | modes | Near-plane clip of a segment |
-| [`inwin`](../src/modes.asm#L1699) | modes | Is a screen x inside the window? |
-| [`cellat`](../src/modes.asm#L1471) | modes | Is a map cell solid? (outside the map is) |
-| [`movecam`](../src/modes.asm#L2083), [`tryx`](../src/modes.asm#L2144), [`tryz`](../src/modes.asm#L2172) | modes | Smooth movement with collision (12-unit radius) |
-| [`gridcam`](../src/modes.asm#L787), [`gsnap`](../src/modes.asm#L765), [`gcen`](../src/modes.asm#L778) | modes | Grid mode: steps and turns in 4 frames; snapping to a cell centre |
-| [`gbuild`](../src/modes.asm#L1178) | modes | Builds the 11 poses' tables at start-up (the poses are listed in `gcanon`) |
-| [`gbase`](../src/modes.asm#L1159) | modes | A pose's table address (poses 0-6 in blocks `$33-$34`, 7-10 in `$35`) |
-| [`gclass`](../src/modes.asm#L1240), [`gpatch`](../src/modes.asm#L1342) | modes | This frame's pose; patches the call sites |
-| [`gt0`](../src/modes.asm#L1395)-[`gt3h`](../src/modes.asm#L1389), [`gtpj`](../src/modes.asm#L1416) | modes | Table lookups for each facing; projection from the table |
+| [`campre`](../src/modes.asm#L1029) | modes | Per frame: trig, camera cell, lattice origin, `tabC`/`tabS` (`filltab`) |
+| [`visit`](../src/modes.asm#L1556) | modes | Portal renderer for one cell |
+| [`dowall`](../src/modes.asm#L1600), [`cornerf`](../src/modes.asm#L1635) | modes | A wall with its corner flags |
+| [`wall`](../src/modes.asm#L1761) | modes | Near clip, project, clip to the window, draw a wall's lines |
+| [`nearcorner`](../src/modes.asm#L1740) | modes | Full-height corner line for a wall end nearer than the near plane |
+| [`doport`](../src/modes.asm#L1937) | modes | Narrows the window to an opening and recurses |
+| [`edgepts`](../src/modes.asm#L1517) | modes | The two lattice points of a cell's side |
+| [`getpt`](../src/modes.asm#L1469)/[`getpc`](../src/modes.asm#L1470), [`projx`](../src/modes.asm#L1703)/[`projc`](../src/modes.asm#L1704) | modes | Lattice point and projection, computed |
+| [`nclip`](../src/modes.asm#L1649) | modes | Near-plane clip of a segment |
+| [`inwin`](../src/modes.asm#L1727) | modes | Is a screen x inside the window? |
+| [`cellat`](../src/modes.asm#L1499) | modes | Is a map cell solid? (outside the map is) |
+| [`movecam`](../src/modes.asm#L2118), [`tryx`](../src/modes.asm#L2186), [`tryz`](../src/modes.asm#L2214) | modes | Smooth movement per field of `dt`, with collision (12-unit radius) |
+| [`gridcam`](../src/modes.asm#L805), [`gsnap`](../src/modes.asm#L776), [`gcen`](../src/modes.asm#L790) | modes | Grid mode: steps and turns, one sub-step per 2 fields of time (`gacc`); snapping to a cell centre |
+| [`gbuild`](../src/modes.asm#L1206) | modes | Builds the 11 poses' tables at start-up (the poses are listed in `gcanon`) |
+| [`gbase`](../src/modes.asm#L1187) | modes | A pose's table address (poses 0-6 in blocks `$33-$34`, 7-10 in `$35`) |
+| [`gclass`](../src/modes.asm#L1268), [`gpatch`](../src/modes.asm#L1370) | modes | This frame's pose; patches the call sites |
+| [`gt0`](../src/modes.asm#L1423)-[`gt3h`](../src/modes.asm#L1417), [`gtpj`](../src/modes.asm#L1444) | modes | Table lookups for each facing; projection from the table |
 
 ## Number formats
 

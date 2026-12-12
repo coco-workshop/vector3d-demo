@@ -52,6 +52,7 @@ enterdb
 	clr	<frames
 	ldd	<tick
 	std	<ftick
+	std	<mtick		; motion time starts now
 	clr	<fps10
 	clr	<fps10+1
 	clr	<fpsd
@@ -320,10 +321,13 @@ m2	jsr	enterdb
 	jsr	bar
 	tst	<spin
 	beq	@hand
-	lda	<anga		; spinning by itself: 2 and 1 steps a frame
-	adda	#2
+	lda	<dt		; spinning by itself: 2 and 1 steps a
+	adda	<angb	; field, whatever the frame rate
+	sta	<angb
+	lda	<dt
+	lsla
+	adda	<anga
 	sta	<anga
-	inc	<angb
 @hand	jsr	steer		; arrows (stop the spin)
 	jsr	buildmat	; rotation matrix from the angles
 	jsr	buildp		; matrix x the object's values (this zoom)
@@ -466,34 +470,39 @@ m2	jsr	enterdb
 ; arrows turn the object; steering stops the automatic spin
 ; Uses keys[] (held), not press[], so a held arrow keeps turning.
 ; B counts arrows down; if any, the spin stops.
+; STEP is per field: this frame's step is STEP * dt (kept in <tt).
 STEP	equ	3
-steer	clrb
+steer	lda	#STEP
+	ldb	<dt
+	mul
+	stb	<tt
+	clrb
 	lda	<keys+5
 	bita	#$08		; LEFT
 	beq	@r
 	lda	<anga
-	suba	#STEP
+	suba	<tt
 	sta	<anga
 	incb
 @r	lda	<keys+6
 	bita	#$08		; RIGHT
 	beq	@u
 	lda	<anga
-	adda	#STEP
+	adda	<tt
 	sta	<anga
 	incb
 @u	lda	<keys+3
 	bita	#$08		; UP
 	beq	@d
 	lda	<angb
-	suba	#STEP
+	suba	<tt
 	sta	<angb
 	incb
 @d	lda	<keys+4
 	bita	#$08		; DOWN
 	beq	@x
 	lda	<angb
-	adda	#STEP
+	adda	<tt
 	sta	<angb
 	incb
 @x	tstb
@@ -748,16 +757,18 @@ edges	ldy	<oedg
 
 ; ---------------------------------------------------------- grid steps
 ; In grid mode the camera stands in a cell centre facing along an axis.
-; UP / DOWN step one cell forward / back over GSTEPS frames, LEFT / RIGHT
-; turn 90 degrees over GTSTEPS frames. Yaw 0 faces +z, 64 +x, 128 -z,
-; 192 -x. Turns take twice as many frames as steps: a turn moves nearly
+; UP / DOWN step one cell forward / back in GSTEPS sub-steps, LEFT / RIGHT
+; turn 90 degrees in GTSTEPS sub-steps, each sub-step GFLD fields of time
+; (a step 8 fields, 0.13 s; a turn 16 fields, 0.27 s). Yaw 0 faces +z,
+; 64 +x, 128 -z, 192 -x. Turns take twice as many sub-steps as steps: a turn moves nearly
 ; every line on the screen, and in 4 steps of 22.5 degrees consecutive
 ; pictures differ so much that the eye (and a camera, and an LCD) sees
 ; two at once, like lines left behind. 8 steps of 11.25 degrees look
 ; like movement. Every angle a turn passes through has a pose table.
 GSTEPS	equ	4
 GTSTEPS	equ	8
-GMOVE	equ	64*16/GSTEPS	; per frame, 12.4 units
+GFLD	equ	2		; fields of time per sub-step
+GMOVE	equ	64*16/GSTEPS	; per sub-step, 12.4 units
 GTURN	equ	64/GTSTEPS
 gfwd	fcb	0,1,1,0,0,-1,-1,0	; facing -> (di, dj)
 
@@ -773,6 +784,7 @@ gsnap	ldd	<pxf
 	anda	#$C0
 	sta	<yaw
 	clr	<ganim
+	clr	<gacc
 	rts
 ; D (12.4) -> centre of its 64-unit cell: (D & ~$3FF) + 32*16
 gcen	anda	#$FC
@@ -780,11 +792,20 @@ gcen	anda	#$FC
 	addd	#32*16
 	rts
 
-; grid mode movement, once a frame: if no step or turn is under way,
-; start one from the arrow held (a step only if the cell it leads to is
-; open), as a per-frame change of x, z and yaw (gdx, gdz, gdy) for
-; GSTEPS frames; then apply this frame's share.
-gridcam	tst	<ganim
+; grid mode movement, once a frame. A step or turn is made of sub-steps
+; (GSTEPS for a step, GTSTEPS for a turn), each landing on a pose that
+; has a pose table, and each taking GFLD fields of time: a step always
+; takes GSTEPS*GFLD fields and a turn GTSTEPS*GFLD, whatever the frame
+; rate. gacc collects this frame's fields (dt); every GFLD of them makes
+; one sub-step, so a frame may make 0, 1 or more. When a step or turn
+; ends and an arrow is still held, the next one starts at once from the
+; time left over; with no arrow held the left-over time is dropped.
+; Starting: from the arrow held (a step only if the cell it leads to is
+; open) set the per-sub-step change of x, z and yaw (gdx, gdz, gdy).
+gridcam	lda	<gacc
+	adda	<dt
+	sta	<gacc
+@lp	tst	<ganim
 	bne	@go		; a step or turn is under way
 	clr	<gdy
 	ldd	#0
@@ -800,7 +821,7 @@ gridcam	tst	<ganim
 	beq	@f
 	lda	#GTURN
 @t	sta	<gdy
-	lda	#GTSTEPS	; a turn takes GTSTEPS frames
+	lda	#GTSTEPS	; a turn is GTSTEPS sub-steps
 	sta	<ganim
 	bra	@go
 @f	lda	<keys+3
@@ -840,9 +861,14 @@ gridcam	tst	<ganim
 	ldb	1,x
 	bsr	@m
 	std	<gdz
-@st	lda	#GSTEPS
+	lda	#GSTEPS		; a step is GSTEPS sub-steps
 	sta	<ganim
-@go	ldd	<pxf
+@go	lda	<gacc		; time for a sub-step?
+	cmpa	#GFLD
+	blo	@w		; not yet: carry on next frame
+	suba	#GFLD
+	sta	<gacc
+	ldd	<pxf
 	addd	<gdx
 	std	<pxf
 	ldd	<pzf
@@ -852,7 +878,9 @@ gridcam	tst	<ganim
 	adda	<gdy
 	sta	<yaw
 	dec	<ganim
-@x	rts
+	lbra	@lp
+@x	clr	<gacc		; standing still: no time saved up
+@w	rts
 @m	tstb			; B = -1, 0, 1 -> D = B * GMOVE
 	beq	@z
 	bmi	@n
@@ -2076,67 +2104,81 @@ pjs5	jsr	projx
 @nf	rts
 
 ; camera movement with collision (12 unit radius)
-; Smooth mode. Arrows held (keys[]): LEFT/RIGHT turn 3 steps a frame;
-; UP/DOWN move along the facing by sin and cos >> 2 in 12.4 units, up to
-; about 2 units a frame. x and z are tried separately (tryx, tryz), so the
-; camera slides along a wall instead of stopping dead.
-movecam	lda	<keys+5
+; Smooth mode, per field of time (dt fields this frame), so the speed is
+; the same at any frame rate. Arrows held (keys[]):
+;   LEFT/RIGHT turn 1.5 steps a field (yaw:yawf += 384 * dt; 90 steps a
+;   second, a full turn in 2.8 s);
+;   UP/DOWN move along the facing by sin and cos * 4*dt >> 5 in 12.4
+;   (with the bits shifted out carried to the next frame, mrx, mrz)
+;   units: about 1 unit a field (60 units a second, a cell in about a
+;   second), at most 8 units in one frame (dt 8), inside the 12-unit
+;   collision radius.
+; x and z are tried separately (tryx, tryz), so the camera slides along
+; a wall instead of stopping dead.
+movecam	lda	#3		; D = 3 * dt * 128 (yaw is the high byte)
+	ldb	<dt
+	mul
+	tfr	b,a
+	clrb
+	lsra
+	rorb
+	std	<tmp
+	lda	<keys+5
 	bita	#$08		; LEFT
 	beq	@r
-	lda	<yaw
-	suba	#3
-	sta	<yaw
+	ldd	<yaw
+	subd	<tmp
+	std	<yaw
 @r	lda	<keys+6
 	bita	#$08		; RIGHT
 	beq	@f
-	lda	<yaw
-	adda	#3
-	sta	<yaw
-@f	lda	<keys+3
+	ldd	<yaw
+	addd	<tmp
+	std	<yaw
+@f	ldb	<dt		; k = 4 * dt (at most 32)
+	lslb
+	lslb
+	lda	<keys+3
 	bita	#$08		; UP
 	bne	@fw
 	lda	<keys+4
 	bita	#$08		; DOWN
 	bne	@bk
 	rts
-@fw	ldb	<sn
-	sex
-	asra
-	rorb
-	asra
-	rorb
-	std	<mvd
+@bk	negb			; back: k = -4 * dt
+@fw	stb	<tt
+	lda	<sn		; x step = (sin * k + remainder) >> 5
+	jsr	smul8
+	ldx	#mrx
+	bsr	@sh
 	jsr	tryx
-	ldb	<cs
-	sex
-	asra
-	rorb
-	asra
-	rorb
-	std	<mvd
+	lda	<cs		; z step = (cos * k + remainder) >> 5
+	ldb	<tt
+	jsr	smul8
+	ldx	#mrz
+	bsr	@sh
 	jmp	tryz
-@bk	ldb	<sn
-	sex
-	asra
-	rorb
-	asra
-	rorb
-	coma
-	comb
-	addd	#1
+; D = product -> mvd = (D + ,X) >> 5 (keeping the sign), ,X = the 5 bits
+; shifted out. Carrying them makes the average exact: dropped, they would
+; cost up to 1/16 of the speed at 1 field a frame, 1/64 at 4.
+@sh	addb	,x
+	adca	#0
 	std	<mvd
-	jsr	tryx
-	ldb	<cs
-	sex
+	andb	#31
+	stb	,x
+	ldd	<mvd
 	asra
 	rorb
 	asra
 	rorb
-	coma
-	comb
-	addd	#1
+	asra
+	rorb
+	asra
+	rorb
+	asra
+	rorb
 	std	<mvd
-	jmp	tryz
+	rts
 
 ; try moving x by mvd (12.4)
 ; Allowed if the cell 12 units ahead in x is open at both z +-11 (the

@@ -31,7 +31,7 @@ The program takes the machine over from BASIC and never returns.
 | `$0167` | BASIC's print hook: `LOADM` puts a `JMP` here, which starts the program (the same trick as adventure-demo) |
 | `$0400-$0DFF` | stack (S starts at `$0E00`) |
 | `$0E00-$41FF` | generated code and tables (`src/gen.asm`): sine, row addresses, reciprocals, the font, unrolled clear and vertical-line code, the line routines, compiled objects, benchmark lines, the maze map |
-| `$4200-$5EB6` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas; 313 bytes are left before the guard |
+| `$4200-$5F02` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas; 236 bytes are left before the guard |
 | `$5FF0-$5FFF` | guard: the band clear may write up to 6 bytes below the screen window |
 | `$6000-$7FFF` | the buffer being drawn, through MMU slot 3 (`$FFA3`): one of physical blocks `$30`, `$31` and `$32` |
 | `$6000-$66E7` (load only) | the help pages (from v0.7.0), and from v1.0.0 the menu's and the line test's texts (used rarely, and RAM below the screen window is short; code refers to them as `label+HOFS`), loaded by `LOADM` into free BASIC RAM and copied to `$B800` first thing at start-up; there's no room for them below the screen window |
@@ -65,6 +65,28 @@ A fixed rate is only steady if the slowest frame fits in N fields. For the maze,
 Text is 8×8 characters in a font of our own. It's drawn only when it changes, into each buffer in turn, and the 3D area avoids the text rows, so text normally costs nothing.
 
 The FPS figure changes every 32 frames, and until v1.0.0 that redrew all the text, in each of the three buffers in turn: clearing the text rows, printing every item, and turning the numbers into text with a 32-bit division per digit. Those three frames each took about 16,300 cycles longer in the maze on a 6809 (13,800 on a 6309), half a field on top of a frame of about 2.5, and about 32,400 longer for the objects (26,100 on a 6309), a whole extra field. In the maze that showed as a slight hitch every second or so; Daniel noticed it on the real CoCo 3. Now, when only the FPS figure has changed, `fpsonly` reprints just that figure where the last full redraw put it (`fpsat`). It's always 4 characters (a leading space for figures under 10), so a shorter figure leaves nothing behind and the compass after it in the maze stays put, and each character overwrites its whole cell, so nothing is cleared. Its digits come from subtracting 100s and 10s. Measured the same way (128 frames with it in every frame, against 128 with no text): about 700 cycles a frame in the maze on either CPU, and under 1,000 for the dodecahedron; one step of that measurement is 233 cycles. The in-place figure was checked against a full redraw pixel for pixel in all three buffers, for figures growing and shrinking (58.1, 9.9, 60.0, 0.5), in the objects and the maze on both CPUs. Everything else is still redrawn in full when it changes, which only happens after a key. In the objects mode the text is rows 0-23 and 168-191; in the maze, rows 0-7 and 184-191.
+
+### Speed doesn't depend on the frame rate (v1.0.0)
+
+Until v1.0.0 everything moved a fixed amount per frame: a spinning object turned 2 and 1 steps, a held arrow 3; in the maze a held arrow turned 3 steps and walked about 2 units, and a grid step took 4 frames and a turn 8. So anything that changed the frame rate changed the speed: the CPU, two or three buffers, the F setting, the zoom, the object, the view depth, even how much of the maze was in view. Daniel noticed it on the real CoCo 3.
+
+Now motion is per field of time. `beginframe` works out `dt`, the fields since the last frame began (from the interrupt's field count, `tick`), at most 8, so a pause or one very slow frame doesn't make a jump. Each frame moves `dt` fields' worth:
+
+| What | Speed (per field) | Per second | Before (per frame) |
+|---|---|---|---|
+| Objects, spinning | 2 and 1 steps of 256 | 120 and 60 steps | 2 and 1 |
+| Objects, arrows | 3 steps | 180 steps | 3 |
+| Maze, smooth, turning | 1.5 steps (`yaw` has a fraction byte, `yawf`) | 90 steps, a full turn in 2.8 s | 3 |
+| Maze, smooth, walking | sin and cos × 4·dt / 32 in 1/16 units: up to 0.99 units | about 60 units, a cell a second | sin and cos / 4: up to 2 units |
+| Maze, grid | one sub-step every 2 fields | a step in 0.13 s, a 90° turn in 0.27 s | one sub-step a frame |
+
+The objects keep their old speed at 60 frames a second, which the cube runs at. The maze's speeds are about what a 6809 gave before at the start view (34 frames a second): both a little slower than then (it gave about 100 steps and 67 units a second). Walking carries the bits shifted out of each frame's step to the next (`mrx`, `mrz`); dropped, they would cost up to 1/16 of the speed at one field a frame and 1/64 at four. At most a frame walks 8 units (dt 8), inside the 12-unit collision radius, so a slow frame can't step through a wall.
+
+Grid mode has to land on the poses that have tables, so it can't move by a fraction of a sub-step. Its time goes into `gacc`, and every 2 fields of it makes one sub-step, so a frame makes none, one or several. A step always takes 8 fields and a turn 16, but at some frame rates the motion is less even than before: at 20 frames a second (3 fields a frame), frames alternate between 1 and 2 sub-steps. When a step or turn ends with an arrow still held, the next one starts at once with the time left over; with no arrow held, the left-over time is dropped, so a new step starts at once.
+
+Measured in XRoar on both CPUs, holding the keys for 360 fields (60 for walking) with two and three buffers at free, 30, 20 and 15 frames a second, and the objects at zoom 3 too (where the frame rate falls to 30-54): the spinning object moved 2.000 steps a field (1.994-2.006 where the 360-field window cut a frame), steered 3.000, a smooth turn 1.478-1.500 (1.5 expected), and walking along an axis 15.87 sixteenths of a unit per field of `dt` (15.875 expected; 14.000 at a slant whose cosine is 112/127, as expected). A grid turn moved 4.00-4.04 steps of yaw a field (4 expected) at every setting and depth 7 and 4, and every frame of every grid step and turn was on a table pose. Grid turn frames still match a fresh render of their pose (120 frames each at two and three buffers, free, 20 and 15 frames a second, both CPUs). During a T or P run `dt` is held at 1, so a timed object turns 2 and 1 steps per frame as it did before: frames there are shorter than a field, and per field it would turn by uneven amounts, so the timings would cover different angles from run to run. Everything above is measured with that build. The cost: working out `dt` adds about 45 cycles to each frame on a 6809 (counted from the instructions, not measured; under a tenth of a timer step), and the code 77 bytes, plus 6 bytes of direct page (236 bytes of RAM left below the screen window, 313 before). The pictures and all timings are otherwise unchanged; the [Objects](#objects) table was timed again, and moved by at most one timer step (467 cycles) from the build before, as runs do; the P figures moved by at most one of their steps (about 117 cycles), and the profile picture was re-taken.
+
+Not measured on real hardware.
 
 ### On-screen status
 
@@ -180,7 +202,7 @@ The depth picks an entry in a 256-byte reciprocal table, and one `MUL` per axis 
 
 ### Steering
 
-The arrow keys add or take 3 (of 256 steps to a turn) from the two angles each frame they're held: left and right turn the object round its upright axis, up and down tip it. Steering stops the automatic spin; `A` starts it again. Nothing else in the drawing changes, so the timings below hold whether it's spinning or steered.
+The arrow keys add or take 3 (of 256 steps to a turn) from the two angles for each field they're held (3 a frame before v1.0.0): left and right turn the object round its upright axis, up and down tip it. Steering stops the automatic spin; `A` starts it again. Nothing else in the drawing changes, so the timings below hold whether it's spinning or steered.
 
 ### Hidden lines
 
@@ -248,7 +270,7 @@ The checks were scripts run for this release (`/tmp`, not in the repo); the walk
 
 G switches the maze between smooth movement and grid steps; the bottom line says `GRID` or `SMOOTH`. In grid mode the camera stands in the centre of a cell facing along an axis:
 
-- **UP / DOWN** step one cell forward or back, **LEFT / RIGHT** turn 90°, each in 4 frames (16 units or 16/256 of a turn per frame). Holding the key keeps going. A step into a wall isn't taken.
+- **UP / DOWN** step one cell forward or back in 4 sub-steps of 16 units, **LEFT / RIGHT** turn 90° in 8 sub-steps of 8/256 of a turn. From v1.0.0 each sub-step is 2 fields of time, so a step takes 8 fields (0.13 s) and a turn 16 (0.27 s) at any frame rate (see [Speed doesn't depend on the frame rate](#speed-doesnt-depend-on-the-frame-rate-v100)). Holding the key keeps going. A step into a wall isn't taken.
 - Changing to grid mode snaps the camera to the centre of its cell and the nearest axis.
 - **V** sets how many portals deep the maze is drawn: 7 (the default, as before), 5, 4 or 3. The bottom line shows it (`VIEW:7`). Beyond that depth nothing is drawn, as in classic dungeon crawlers.
 
@@ -261,11 +283,11 @@ In grid mode the camera is only ever in one of 11 poses relative to its cell, ap
 | 0 | centre | on the axis |
 | 1-3 | centre | 16, 32, 48 past it (the in-between frames of a turn) |
 | 4-6 | ¼, ½, ¾ of a step along it | on the axis |
-| 7-10 | centre | 8, 24, 40, 56 past it (from v1.0.0: turns take 8 frames) |
+| 7-10 | centre | 8, 24, 40, 56 past it (from v1.0.0: turns take 8 sub-steps) |
 
-Turns take 8 frames of 11.25° from v1.0.0 (4 of 22.5° before); steps still take 4. A 90° turn in 4 frames moved nearly every line on the screen by a long way from one frame to the next, and at 30 frames a second the eye, a camera and an LCD all see two such frames at once, which looked like lines left on the screen (Daniel filmed it). In XRoar every frame of a turn was the same as a fresh render of its pose (120 frames of turns and steps on each CPU), so nothing was really left behind: the steps were too big. Poses 7-10 give the extra angles their own tables, so turning frames are as fast as any other grid frame.
+Turns take 8 sub-steps of 11.25° from v1.0.0 (4 of 22.5° before); steps still take 4. A 90° turn in 4 frames moved nearly every line on the screen by a long way from one frame to the next, and at 30 frames a second the eye, a camera and an LCD all see two such frames at once, which looked like lines left on the screen (Daniel filmed it). In XRoar every frame of a turn was the same as a fresh render of its pose (120 frames of turns and steps on each CPU), so nothing was really left behind: the steps were too big. Poses 7-10 give the extra angles their own tables, so turning frames are as fast as any other grid frame.
 
-At start-up the program works out, for each of the 7, every lattice point the maze can ask for (16 × 16), with its own `getpt` and `projx`: camera-space X and Z, screen x and the reciprocal, 8 bytes each, 2 KB a pose, 22 KB in all. That takes 55 fields on a 6809 and 33 on a 6309, counted to the first frame of the menu (35 and 21 with v0.6.0's 7 poses). In grid mode, each frame:
+At start-up the program works out, for each of the 11, every lattice point the maze can ask for (16 × 16), with its own `getpt` and `projx`: camera-space X and Z, screen x and the reciprocal, 8 bytes each, 2 KB a pose, 22 KB in all. That takes 55 fields on a 6809 and 33 on a 6309, counted to the first frame of the menu (35 and 21 with v0.6.0's 7 poses). In grid mode, each frame:
 
 - `getpt` looks the point up instead of working it out. A pose facing another way is the same pose with the grid turned, so the indices are mapped per facing: (u, v) = (a, b), (15−b, a), (15−a, 15−b) or (b, 15−a). Half a step facing −z or −x, the camera is exactly on a cell boundary, v is one less, and the one row that falls off the table is worked out instead. The mapping was checked in Python against the program's own arithmetic: every looked-up point is the same X and Z, to the bit.
 - `projx` gives the stored answer when it's asked for exactly the X, Z of one of the last two points looked up, and works it out otherwise (a clipped end, say). Same routine, same inputs: the same answer.
@@ -406,31 +428,31 @@ Cycles per frame from the T key: 64 frames, drawn without waiting for the screen
 |---|---|---|---|---|---|---|---|
 | 1 | Cube (8 vertices, 12 edges) | full | hidden removed | 19,600 | 16,334 | 59.7 / 59.7 | 59.7 / 59.7 |
 | 1 | Cube | full | wireframe | 21,000 | 17,267 | 59.7 / 59.7 | 59.7 / 59.7 |
-| 1 | Cube | band | hidden removed | 18,667 | 15,400 | 59.7 / 59.7 | 59.7 / 59.7 |
-| 1 | Icosahedron (12, 30) | full | hidden removed | 33,134 | 27,534 | 53.2 / 29.8 | 59.7 / 59.7 |
-| 1 | Icosahedron | full | wireframe | 37,335 | 30,801 | 46.9 / 29.7 | 56.7 / 29.8 |
-| 1 | Icosahedron | band | hidden removed | 31,734 | 26,134 | 55.2 / 29.8 | 59.7 / 59.7 |
-| 1 | Dodecahedron (20, 30) | full | hidden removed | 31,734 | 26,134 | 56.2 / 33.1 | 59.7 / 59.7 |
-| 1 | Dodecahedron | full | wireframe | 34,534 | 28,934 | 50.7 / 29.7 | 59.7 / 59.7 |
-| 1 | Dodecahedron | band | hidden removed | 30,334 | 24,734 | 58.2 / 38.4 | 59.7 / 59.7 |
-| 2 | Cube | full | hidden removed | 22,401 | 18,200 | 59.7 / 59.7 | 59.7 / 59.7 |
-| 2 | Cube | full | wireframe | 25,201 | 21,467 | 59.7 / 59.7 | 59.7 / 59.7 |
-| 2 | Cube | band | hidden removed | 21,000 | 17,267 | 59.7 / 59.7 | 59.7 / 59.7 |
-| 2 | Icosahedron | full | hidden removed | 36,401 | 30,334 | 47.9 / 29.7 | 57.7 / 35.3 |
-| 2 | Icosahedron | full | wireframe | 43,868 | 35,934 | 40.2 / 29.7 | 48.7 / 29.7 |
-| 2 | Icosahedron | band | hidden removed | 35,001 | 28,934 | 50.0 / 29.8 | 59.7 / 55.7 |
-| 2 | Dodecahedron | full | hidden removed | 34,534 | 28,934 | 51.4 / 29.7 | 59.9 / 53.7 |
-| 2 | Dodecahedron | full | wireframe | 39,201 | 32,668 | 45.0 / 29.7 | 54.2 / 29.8 |
-| 2 | Dodecahedron | band | hidden removed | 32,668 | 27,067 | 53.7 / 29.8 | 59.7 / 59.7 |
-| 3 | Cube | full | hidden removed | 26,134 | 22,401 | 59.7 / 58.9 | 59.7 / 59.7 |
-| 3 | Cube | full | wireframe | 31,268 | 26,134 | 56.2 / 31.0 | 59.7 / 59.7 |
-| 3 | Cube | band | hidden removed | 25,201 | 21,000 | 59.7 / 59.7 | 59.7 / 59.7 |
-| 3 | Icosahedron | full | hidden removed | 41,535 | 35,001 | 42.0 / 29.7 | 50.2 / 29.8 |
-| 3 | Icosahedron | full | wireframe | 52,269 | 43,401 | 34.0 / 29.8 | 40.8 / 29.7 |
-| 3 | Icosahedron | band | hidden removed | 39,668 | 32,201 | 44.7 / 29.7 | 53.9 / 30.0 |
-| 3 | Dodecahedron | full | hidden removed | 39,201 | 32,668 | 45.4 / 29.7 | 54.2 / 29.8 |
+| 1 | Cube | band | hidden removed | 18,667 | 15,867 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 1 | Icosahedron (12, 30) | full | hidden removed | 33,134 | 27,534 | 52.9 / 29.7 | 59.7 / 59.7 |
+| 1 | Icosahedron | full | wireframe | 37,801 | 31,268 | 46.7 / 29.7 | 56.7 / 29.8 |
+| 1 | Icosahedron | band | hidden removed | 32,201 | 26,601 | 54.7 / 29.8 | 59.7 / 59.7 |
+| 1 | Dodecahedron (20, 30) | full | hidden removed | 31,268 | 26,134 | 55.9 / 34.0 | 59.7 / 59.7 |
+| 1 | Dodecahedron | full | wireframe | 35,001 | 28,934 | 50.7 / 29.7 | 59.7 / 59.7 |
+| 1 | Dodecahedron | band | hidden removed | 30,334 | 25,201 | 57.9 / 40.8 | 59.7 / 59.7 |
+| 2 | Cube | full | hidden removed | 21,934 | 18,667 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 2 | Cube | full | wireframe | 25,667 | 21,000 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 2 | Cube | band | hidden removed | 21,000 | 17,734 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 2 | Icosahedron | full | hidden removed | 36,868 | 30,334 | 47.7 / 29.7 | 57.7 / 36.0 |
+| 2 | Icosahedron | full | wireframe | 43,868 | 36,401 | 39.9 / 29.7 | 48.5 / 29.7 |
+| 2 | Icosahedron | band | hidden removed | 35,001 | 28,934 | 49.9 / 29.7 | 59.4 / 56.7 |
+| 2 | Dodecahedron | full | hidden removed | 34,534 | 28,934 | 51.2 / 29.7 | 59.7 / 53.9 |
+| 2 | Dodecahedron | full | wireframe | 39,201 | 32,668 | 44.9 / 29.7 | 54.2 / 29.8 |
+| 2 | Dodecahedron | band | hidden removed | 32,668 | 27,067 | 53.9 / 29.8 | 59.7 / 59.7 |
+| 3 | Cube | full | hidden removed | 26,134 | 21,934 | 59.7 / 57.7 | 59.7 / 59.7 |
+| 3 | Cube | full | wireframe | 31,734 | 26,601 | 55.9 / 30.7 | 59.7 / 59.7 |
+| 3 | Cube | band | hidden removed | 24,267 | 21,000 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 3 | Icosahedron | full | hidden removed | 42,001 | 35,001 | 42.0 / 29.7 | 50.2 / 29.8 |
+| 3 | Icosahedron | full | wireframe | 52,269 | 42,935 | 34.0 / 29.8 | 40.8 / 29.7 |
+| 3 | Icosahedron | band | hidden removed | 39,201 | 32,668 | 44.8 / 29.7 | 53.7 / 29.8 |
+| 3 | Dodecahedron | full | hidden removed | 38,735 | 32,668 | 45.4 / 29.7 | 53.9 / 29.8 |
 | 3 | Dodecahedron | full | wireframe | 45,268 | 37,801 | 38.9 / 29.7 | 46.7 / 29.7 |
-| 3 | Dodecahedron | band | hidden removed | 35,934 | 30,334 | 48.7 / 29.8 | 58.4 / 40.0 |
+| 3 | Dodecahedron | band | hidden removed | 36,401 | 30,334 | 48.7 / 29.8 | 58.4 / 42.7 |
 
 Against v0.8.0, which cleared rows 24-175 across the whole screen, at the size that is now zoom 1:
 
@@ -438,7 +460,7 @@ Against v0.8.0, which cleared rows 24-175 across the whole screen, at the size t
 |---|---|---|---|---|
 | Cube | 24,734 | 19,600 | 21,000 | 16,334 |
 | Icosahedron | 38,268 | 33,134 | 32,201 | 27,534 |
-| Dodecahedron | 36,401 | 31,734 | 30,801 | 26,134 |
+| Dodecahedron | 36,401 | 31,268 | 30,801 | 26,134 |
 
 The cycles saved are all in clearing: on a 6809 the cube's clear went from 8,283 to 3,150 cycles a frame (P, below); its line drawing and maths are unchanged.
 
