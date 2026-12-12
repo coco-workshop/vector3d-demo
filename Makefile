@@ -17,7 +17,12 @@ build/vector3d.dsk: build/VECTOR3D.BIN tools/mkdsk.py
 
 # Tests in XRoar: see docs/TESTING.md (needs XROAR and XROAR_ROMS set)
 check: all
+	$(PYTHON) tools/doclinks.py --check
 	$(PYTHON) tools/xrtest/run.py check both
+
+# Routine links in docs/DESIGN.md (after changing the code)
+doclinks:
+	$(PYTHON) tools/doclinks.py
 
 bench: all
 	$(PYTHON) tools/xrtest/run.py bench both
@@ -28,4 +33,4 @@ pics: all
 clean:
 	rm -rf build src/gen.asm
 
-.PHONY: all clean check bench pics
+.PHONY: doclinks all clean check bench pics

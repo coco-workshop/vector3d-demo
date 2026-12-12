@@ -29,7 +29,7 @@ export XROAR_ROMS=/path/to/roms
 
 | Command | What it does | Time here |
 |---|---|---|
-| `make check` | Draws 18 object frames and 6 maze views on each CPU and compares them byte for byte with [`refs.json`](../tools/xrtest/refs.json) | about 4 seconds |
+| `make check` | Checks that the routine links in [DESIGN.md](DESIGN.md) are up to date (`tools/doclinks.py --check`; `make doclinks` rewrites them), then draws 18 object frames and 6 maze views on each CPU and compares them byte for byte with [`refs.json`](../tools/xrtest/refs.json) | about 4 seconds |
 | `make bench` | The line test, then for each object at each zoom and the maze: T timing, P profile, and frames per second with 3 and 2 buffers. Prints JSON | about 1 minute |
 | `make pics` | Re-takes the pictures in `docs/images` (all but the raster bars) | about 5 seconds |
 | `run.py grid [cpu] [depth]` | Grid mode: every pose (2,830 in this map), timed with T, and drawn with the grid pose tables on and off, which must give the same picture. Writes `grid-<cpu>-d<depth>.json` and prints the median, worst and how many fit 2 and 3 fields | about 5 minutes per CPU and depth |

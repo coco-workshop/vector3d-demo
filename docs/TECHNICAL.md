@@ -51,7 +51,7 @@ The GIME runs 256×192 with 2 colours (`$FF98=$80`, `$FF99=$08`): 32 bytes a row
 There are three buffers, in physical blocks `$30`, `$31` and `$32`. The main loop draws into whichever is mapped at `$6000`, then queues it to be shown. The 60 Hz interrupt (PIA0 field sync) shows a queued buffer by writing its start address to `$FF9D/$FF9E`, and counts fields. You never see a frame being drawn.
 
 - **Three buffers (the default).** One is on show, one may be queued, and the third is being drawn. The next frame can start at once instead of waiting for the screen, so a frame that takes 1.3 fields runs at about 45 frames a second instead of 30. The catch is uneven pacing: some frames stay up for one field and some for two.
-- **Two buffers (key D).** The next frame waits until the last one is on show. Every frame stays up for a whole number of fields, so the rate steps between 60, 30 and 20.
+- **Two buffers (key B).** The next frame waits until the last one is on show. Every frame stays up for a whole number of fields, so the rate steps between 60, 30 and 20.
 
 Only one buffer can be queued at a time. If a frame finishes while another is still queued, it waits for the next field.
 
@@ -61,7 +61,9 @@ F steps through free, 60, 30, 20 and 15 frames a second: a frame goes to the scr
 
 A fixed rate is only steady if the slowest frame fits in N fields. For the maze, the slowest frames were found by timing every pose of grid mode: see [Grid mode](#grid-mode-key-g).
 
-Text is 8×8 characters in a font of our own. It's drawn only when it changes, into each buffer in turn, and the 3D area avoids the text rows, so text normally costs nothing. In the objects mode the text is rows 0-23 and 168-191; in the maze, rows 0-7 and 184-191.
+Text is 8×8 characters in a font of our own. It's drawn only when it changes, into each buffer in turn, and the 3D area avoids the text rows, so text normally costs nothing.
+
+The FPS figure changes every 32 frames, and until v1.0.0 that redrew all the text, in each of the three buffers in turn: clearing the text rows, printing every item, and turning the numbers into text with a 32-bit division per digit. Those three frames each took about 16,300 cycles longer in the maze on a 6809 (13,800 on a 6309), half a field on top of a frame of about 2.5, and about 32,400 longer for the objects (26,100 on a 6309), a whole extra field. In the maze that showed as a slight hitch every second or so; Daniel noticed it on the real CoCo 3. Now, when only the FPS figure has changed, `fpsonly` reprints just that figure where the last full redraw put it (`fpsat`). It's last on its row and padded with a space to 4 characters, so a shorter figure leaves nothing behind, and each character overwrites its whole cell, so nothing is cleared. Its digits come from subtracting 100s and 10s. Measured the same way (128 frames with it in every frame, against 128 with no text): about 700 cycles a frame in the maze on either CPU, and under 1,000 for the dodecahedron; one step of that measurement is 233 cycles. The in-place figure was checked against a full redraw pixel for pixel in all three buffers, for figures growing and shrinking (58.1, 9.9, 60.0, 0.5), in the objects and the maze on both CPUs. Everything else is still redrawn in full when it changes, which only happens after a key. In the objects mode the text is rows 0-23 and 168-191; in the maze, rows 0-7 and 184-191.
 
 ### On-screen status
 
@@ -73,12 +75,12 @@ Status text is written as `NAME:VALUE` pairs split by `, `:
 | Objects | 2 | `ERASE:FULL, WIRE:OFF, SPIN:MAN` (or `AUTO`) |
 | Objects | 3 | `CPU:6809, ZOOM:1, RATE:FREE` |
 | Objects | 22 | `T:24617` after T, or the P result |
-| Maze | 1 | `BUF:3, FPS:31.4, RATE:FREE` |
+| Maze | 1 | `BUF:3, RATE:FREE, FPS:31.4` |
 | Maze | 24 | `T:55069, VIEW:7, SMOOTH, H:HELP` (`GRID` in grid mode), or the P result |
 | Line test | 1 | `LINE TEST, CPU:6809` |
 | Menu | 5 | `CPU:6309, NATIVE MODE` |
 
-The key reminders at the bottom use the same form (`SPACE:OBJ, H:HELP, BREAK:MENU`). The maze has only its top and bottom rows for text, so it leaves out the CPU (the menu shows it). The P result is too long for spaces after its commas: `T:22517,C:7700,L:7934,R:6883`.
+FPS is always last on its row, so that it can be redrawn on its own (below). The key reminders at the bottom use the same form (`O:OBJ, H:HELP, BREAK:MENU`). The maze has only its top and bottom rows for text, so it leaves out the CPU (the menu shows it). The P result is too long for spaces after its commas: `T:22517,C:7700,L:7934,R:6883`.
 
 ### The fence
 
@@ -317,7 +319,7 @@ Everything else is the same code, just faster in native mode. The interrupt hand
 There are four ways, from rough to exact.
 
 1. **Cycles per frame (key T).** 64 frames are drawn without waiting for the screen and without text, timed by counting 60 Hz fields: `cycles = fields × 29,868 / 64`. That's to within one field over 64 frames: about ±470 cycles per frame.
-2. **Raster bars (key B).** The border changes colour at each stage. In the objects mode: blue while clearing, red while working out the picture, green while drawing lines, white while drawing text. In the maze, working out and drawing are one stage (red). The height of each band is its time; a frame that takes several fields fills the border several times over.
+2. **Raster bars (key R).** The border changes colour at each stage. In the objects mode: blue while clearing, red while working out the picture, green while drawing lines, white while drawing text. In the maze, working out and drawing are one stage (red). The height of each band is its time; a frame that takes several fields fills the border several times over.
 
    ![Raster bars with the cube on a 6809, two buffers: blue clearing, red working out, green drawing, a thin white line for the text and keys, then black while waiting for the next field](images/bars.png)
 
@@ -347,7 +349,7 @@ A stage is switched off by writing `RTS` over the first byte of its routine (`cl
 
 Pass 4 measures the rest directly. Comparing it with the rest worked out from the other passes checks that the stages don't interact: in the runs below they agreed to within two fields (234 cycles).
 
-The result replaces the timing line: `T:24617,C:8400,L:8050,R:8167` (above the keys in the objects mode, the bottom row in the maze), until T is pressed. 256 frames make one field worth about 117 cycles per frame, four times finer than T. Leaving the mode, BREAK, D or T during a run ends it and puts the routines back. The full figures are in memory too (`pres`, `pclr`, `plin`, `prst`; see the map file), which is how the scripts in [TESTING.md](TESTING.md) read them.
+The result replaces the timing line: `T:24617,C:8400,L:8050,R:8167` (above the keys in the objects mode, the bottom row in the maze), until T is pressed. 256 frames make one field worth about 117 cycles per frame, four times finer than T. Leaving the mode, BREAK, B or T during a run ends it and puts the routines back. The full figures are in memory too (`pres`, `pclr`, `plin`, `prst`; see the map file), which is how the scripts in [TESTING.md](TESTING.md) read them.
 
 The text is made once, when the profile ends; redrawing it costs no more than the T line. (A first version formatted the four numbers at every redraw, which took the cube with two buffers from 56.4 to 53.7 frames a second.)
 
@@ -383,33 +385,33 @@ Cycles per frame from the T key: 64 frames, drawn without waiting for the screen
 
 | Zoom | Object | Erase | Lines | 6809 cycles | 6309 cycles | 6809 fps, 3 / 2 buffers | 6309 fps, 3 / 2 buffers |
 |---|---|---|---|---|---|---|---|
-| 1 | Cube (8 vertices, 12 edges) | full | hidden removed | 19,600 | 16,334 | 55.4 / 56.2 | 56.7 / 56.2 |
-| 1 | Cube | full | wireframe | 21,467 | 17,734 | 54.4 / 56.2 | 56.4 / 56.2 |
-| 1 | Cube | band | hidden removed | 18,667 | 15,400 | 55.9 / 56.2 | 56.4 / 56.2 |
-| 1 | Icosahedron (12, 30) | full | hidden removed | 33,134 | 27,534 | 47.9 / 28.7 | 54.4 / 56.2 |
-| 1 | Icosahedron | full | wireframe | 37,801 | 31,268 | 42.7 / 28.7 | 52.2 / 29.7 |
-| 1 | Icosahedron | band | hidden removed | 31,734 | 26,601 | 49.7 / 28.7 | 54.7 / 56.2 |
-| 1 | Dodecahedron (20, 30) | full | hidden removed | 31,734 | 26,134 | 50.5 / 32.3 | 54.9 / 56.2 |
-| 1 | Dodecahedron | full | wireframe | 34,534 | 28,467 | 46.7 / 28.7 | 54.2 / 56.2 |
-| 1 | Dodecahedron | band | hidden removed | 29,868 | 24,734 | 52.2 / 36.8 | 55.4 / 56.2 |
-| 2 | Cube | full | hidden removed | 22,401 | 18,667 | 55.4 / 56.2 | 56.2 / 56.2 |
-| 2 | Cube | full | wireframe | 25,667 | 21,000 | 54.4 / 56.2 | 56.2 / 56.2 |
-| 2 | Cube | band | hidden removed | 21,000 | 17,734 | 54.9 / 56.2 | 56.2 / 56.2 |
-| 2 | Icosahedron | full | hidden removed | 36,868 | 30,334 | 43.9 / 28.7 | 52.5 / 35.1 |
-| 2 | Icosahedron | full | wireframe | 43,868 | 36,401 | 37.2 / 28.7 | 45.4 / 28.7 |
-| 2 | Icosahedron | band | hidden removed | 35,468 | 28,934 | 46.2 / 28.7 | 54.4 / 53.9 |
-| 2 | Dodecahedron | full | hidden removed | 34,534 | 28,467 | 46.5 / 28.7 | 54.2 / 51.2 |
-| 2 | Dodecahedron | full | wireframe | 39,201 | 32,201 | 40.7 / 28.7 | 49.9 / 28.8 |
-| 2 | Dodecahedron | band | hidden removed | 32,668 | 27,067 | 48.7 / 28.7 | 54.4 / 56.2 |
-| 3 | Cube | full | hidden removed | 27,067 | 22,401 | 54.7 / 55.4 | 56.2 / 56.2 |
-| 3 | Cube | full | wireframe | 31,734 | 26,134 | 50.4 / 30.1 | 54.9 / 56.2 |
-| 3 | Cube | band | hidden removed | 24,267 | 21,000 | 54.9 / 55.4 | 56.2 / 56.2 |
-| 3 | Icosahedron | full | hidden removed | 41,535 | 35,001 | 38.7 / 28.7 | 46.7 / 28.7 |
-| 3 | Icosahedron | full | wireframe | 51,802 | 42,935 | 31.7 / 28.8 | 38.2 / 28.7 |
-| 3 | Icosahedron | band | hidden removed | 39,201 | 32,201 | 40.8 / 28.7 | 49.7 / 29.1 |
-| 3 | Dodecahedron | full | hidden removed | 38,735 | 32,668 | 41.0 / 28.7 | 49.5 / 28.8 |
-| 3 | Dodecahedron | full | wireframe | 45,268 | 37,801 | 35.8 / 28.8 | 43.2 / 28.7 |
-| 3 | Dodecahedron | band | hidden removed | 35,934 | 29,868 | 44.8 / 28.7 | 52.7 / 40.7 |
+| 1 | Cube (8 vertices, 12 edges) | full | hidden removed | 19,600 | 16,334 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 1 | Cube | full | wireframe | 21,000 | 17,267 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 1 | Cube | band | hidden removed | 18,667 | 15,400 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 1 | Icosahedron (12, 30) | full | hidden removed | 33,134 | 27,534 | 53.2 / 29.8 | 59.7 / 59.7 |
+| 1 | Icosahedron | full | wireframe | 37,335 | 30,801 | 46.9 / 29.7 | 56.7 / 29.8 |
+| 1 | Icosahedron | band | hidden removed | 31,734 | 26,134 | 55.2 / 29.8 | 59.7 / 59.7 |
+| 1 | Dodecahedron (20, 30) | full | hidden removed | 31,734 | 26,134 | 56.2 / 33.1 | 59.7 / 59.7 |
+| 1 | Dodecahedron | full | wireframe | 34,534 | 28,934 | 50.7 / 29.7 | 59.7 / 59.7 |
+| 1 | Dodecahedron | band | hidden removed | 30,334 | 24,734 | 58.2 / 38.4 | 59.7 / 59.7 |
+| 2 | Cube | full | hidden removed | 22,401 | 18,200 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 2 | Cube | full | wireframe | 25,201 | 21,467 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 2 | Cube | band | hidden removed | 21,000 | 17,267 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 2 | Icosahedron | full | hidden removed | 36,401 | 30,334 | 47.9 / 29.7 | 57.7 / 35.3 |
+| 2 | Icosahedron | full | wireframe | 43,868 | 35,934 | 40.2 / 29.7 | 48.7 / 29.7 |
+| 2 | Icosahedron | band | hidden removed | 35,001 | 28,934 | 50.0 / 29.8 | 59.7 / 55.7 |
+| 2 | Dodecahedron | full | hidden removed | 34,534 | 28,934 | 51.4 / 29.7 | 59.9 / 53.7 |
+| 2 | Dodecahedron | full | wireframe | 39,201 | 32,668 | 45.0 / 29.7 | 54.2 / 29.8 |
+| 2 | Dodecahedron | band | hidden removed | 32,668 | 27,067 | 53.7 / 29.8 | 59.7 / 59.7 |
+| 3 | Cube | full | hidden removed | 26,134 | 22,401 | 59.7 / 58.9 | 59.7 / 59.7 |
+| 3 | Cube | full | wireframe | 31,268 | 26,134 | 56.2 / 31.0 | 59.7 / 59.7 |
+| 3 | Cube | band | hidden removed | 25,201 | 21,000 | 59.7 / 59.7 | 59.7 / 59.7 |
+| 3 | Icosahedron | full | hidden removed | 41,535 | 35,001 | 42.0 / 29.7 | 50.2 / 29.8 |
+| 3 | Icosahedron | full | wireframe | 52,269 | 43,401 | 34.0 / 29.8 | 40.8 / 29.7 |
+| 3 | Icosahedron | band | hidden removed | 39,668 | 32,201 | 44.7 / 29.7 | 53.9 / 30.0 |
+| 3 | Dodecahedron | full | hidden removed | 39,201 | 32,668 | 45.4 / 29.7 | 54.2 / 29.8 |
+| 3 | Dodecahedron | full | wireframe | 45,268 | 37,801 | 38.9 / 29.7 | 46.7 / 29.7 |
+| 3 | Dodecahedron | band | hidden removed | 35,934 | 30,334 | 48.7 / 29.8 | 58.4 / 40.0 |
 
 Against v0.8.0, which cleared rows 24-175 across the whole screen, at the size that is now zoom 1:
 
@@ -419,18 +421,18 @@ Against v0.8.0, which cleared rows 24-175 across the whole screen, at the size t
 | Icosahedron | 38,268 | 33,134 | 32,201 | 27,534 |
 | Dodecahedron | 36,401 | 31,734 | 30,801 | 26,134 |
 
-The whole gain is in clearing: on a 6809 the cube's clear went from 8,283 to 3,150 cycles a frame (P, below); its line drawing and maths are unchanged.
+The cycles saved are all in clearing: on a 6809 the cube's clear went from 8,283 to 3,150 cycles a frame (P, below); its line drawing and maths are unchanged.
 
-Frame rates were counted from the program's own flips over 240 fields. With two buffers they step between 60, 30 and 20, because a frame waits for the next field. They're a little under 60 because about one frame in 16 also redraws the status text, and that frame takes two fields. Three buffers help whenever a frame takes more than one field. For the cube, which fits in one, three buffers have come out slightly lower than two on the 6809 in most runs (v0.3.0: 54.7 against 56.7; v1.0.0: 55.4 against 56.2), though v0.5.0 measured 56.4 for both. Whether that gap is real or run-to-run spread hasn't been worked out.
+Frame rates were counted from the program's own flips over 240 fields. With two buffers they step between 60, 30 and 20, because a frame waits for the next field. The cube now holds 59.7 frames a second on both CPUs; up to v0.8.0 it showed 54-57, because every 32 frames the whole status text was redrawn in each buffer in turn, which took a field each time. Now only the FPS figure is redrawn (see [Screen and buffering](#screen-and-buffering)). Three buffers help whenever a frame takes more than one field.
 
 ### Maze
 
 | View | 6809 cycles per frame | 6309 cycles per frame | 6809 fps, 3 / 2 buffers | 6309 fps, 3 / 2 buffers |
 |---|---|---|---|---|
-| Start: cell (1,1), facing north up a corridor | 74,670 | 55,069 | 22.9 / 19.3 | 30.8 / 28.7 |
-| Cell (7,4), turned to 200 (the picture at the top of the README) | 74,670 | 55,069 | 23.0 / 19.3 | 31.2 / 28.7 |
+| Start: cell (1,1), facing north up a corridor | 74,670 | 55,069 | 23.5 / 19.7 | 31.8 / 29.7 |
+| Cell (7,4), turned to 200 (the picture at the top of the README) | 74,670 | 55,069 | 23.5 / 19.7 | 32.2 / 29.7 |
 
-v0.8.0 took 94,737 (6809) and 67,669 (6309) at the start view, and the same as now at cell (7,4). The start view is faster because the window through an opening is now exactly the opening (see [Corners](#corners-v100)): openings hidden just behind a corner no longer lead the renderer into cells whose walls are then clipped away. The view at cell (7,4) had no such openings.
+v0.8.0 took 94,737 (6809) and 67,669 (6309) at the start view, at 18.2 and 25.5 frames a second with three buffers, and the same cycles as now at cell (7,4). The start view is faster because the window through an opening is now exactly the opening (see [Corners](#corners-v100)): openings hidden just behind a corner no longer lead the renderer into cells whose walls are then clipped away. The view at cell (7,4) had no such openings. Its frame rates rose a little (6809: 23.1 → 23.5) from redrawing only the FPS figure.
 
 The 6309 saves 26%, mostly from `MULD` and `DIVQ` in projecting and clipping.
 
@@ -446,12 +448,12 @@ Cycles per frame from the P key, v1.0.0 (smooth mode), in XRoar 1.13.1. The obje
 | Cube, zoom 2 | 6809 | 22,284 | 4,317 (19%) | 9,801 (44%) | 8,166 (37%) | 8,167 |
 | Icosahedron, zoom 2 | 6809 | 36,868 | 4,317 (12%) | 15,634 (42%) | 16,917 (46%) | 16,917 |
 | Dodecahedron, zoom 2 | 6809 | 34,418 | 4,317 (13%) | 12,601 (37%) | 17,500 (51%) | 17,500 |
-| Cube, zoom 3 | 6809 | 26,484 | 7,000 (26%) | 11,317 (43%) | 8,167 (31%) | 8,050 |
+| Cube, zoom 3 | 6809 | 26,484 | 7,000 (26%) | 11,317 (43%) | 8,167 (31%) | 8,167 |
 | Icosahedron, zoom 3 | 6809 | 42,001 | 6,883 (16%) | 18,084 (43%) | 17,034 (41%) | 16,800 |
 | Dodecahedron, zoom 3 | 6809 | 38,851 | 6,883 (18%) | 14,350 (37%) | 17,618 (45%) | 17,384 |
 | Maze, start | 6809 | 75,020 | 9,451 (13%) | 14,468 (19%) | 51,101 (68%) | 50,985 |
 | Maze, cell (7,4) | 6809 | 74,786 | 9,567 (13%) | 12,484 (17%) | 52,735 (71%) | 52,735 |
-| Cube, zoom 1 | 6309 | 16,334 | 2,917 (18%) | 6,534 (40%) | 6,883 (42%) | 6,883 |
+| Cube, zoom 1 | 6309 | 16,334 | 2,917 (18%) | 6,534 (40%) | 6,883 (42%) | 6,766 |
 | Icosahedron, zoom 1 | 6309 | 27,534 | 2,917 (11%) | 10,384 (38%) | 14,233 (52%) | 14,117 |
 | Dodecahedron, zoom 1 | 6309 | 26,367 | 2,916 (11%) | 8,750 (33%) | 14,701 (56%) | 14,700 |
 | Cube, zoom 2 | 6309 | 18,784 | 3,967 (21%) | 8,051 (43%) | 6,766 (36%) | 6,883 |
@@ -546,7 +548,7 @@ The cycle savings are modest (2-6%), from the cheaper line setup. The large chan
 - **Emulator, before v0.4.1:** XRoar Online (the WebAssembly build), Tandy CoCo 3 with Disk BASIC 2.1 and RS-DOS, RGB monitor, on 11 December 2026. For the 6309, the same page with `-machine-cpu=6309`.
 - **Clock:** 1.79 MHz, set by the program.
 - **Pictures:** from v0.4.0 on, the pictures are drawn from the frame buffer read out of emulated memory, one pixel to a 3×3 square, so they show exactly what was in memory, in the emulator's green. The raster-bar picture is a screenshot of XRoar Online's window, because the border isn't in the frame buffer; it was taken for v0.4.0 and not re-taken for v0.4.1, whose objects code and raster bars are unchanged.
-- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode and settings for the runs, the program's variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys were tried separately, in XRoar. v0.4.0 and v0.4.1 change no keys, and they weren't tried again for them. Z (v1.0.0) was tested by setting its bit in the key table just after the key scan, in the objects demo entered from the menu with the 2 key: four presses gave zoom 2, 3, 1, 2, and the mode stayed in the objects; it hasn't been pressed by hand yet. H and ENTER (v0.8.0) were tested in the scripts by setting their bits in the key table just after the key scan, in each demo: each opened that demo's page, and BREAK on the page went back to the demo (the line test without running again); at the menu they do nothing. W was tested the same way in the objects demo, entered from the menu with the 2 key so the setting starts as the program sets it: the first W shows the wireframe (all 12 cube edges, `WIRE ON`), the second removes hidden lines again. An earlier test set the setting to $FF first and missed that W didn't work from start-up; Daniel found it by pressing W on a test disk. C was tested the same way in v0.8.0 in the menu, the objects and the maze: each press moves the line colour (palette register $FFB1) to the next of its four colours, and the mode stays the same. Of the v0.8.0 keys, W and H were pressed by hand on a v0.8.0 test disk (that is how the W fault was found; which machine it ran on wasn't recorded). The fixed W, ENTER and C haven't been pressed by hand since. The keys added in v0.6.0 (F, G, V and the arrows in grid mode) were tried by hand on 12 December 2026 on the original Tandy CoCo 3 (GIME87, 6309), in smooth and grid modes, and worked; no figures were recorded. In the scripts, they were tested by setting the variables they set, and the grid moves by setting the arrow bits in the key table just after the key scan. The P key added in v0.5.0 was tried by hand on 11 December 2026, in XRoar on a PC and on a real CoCo 3, and worked in both. Its handling was also tested in the scripts, by setting P's bit in the program's key table just after the key scan. On v0.3.0: D in both modes. On v0.2.0: 1, 2, 3, BREAK (Esc), the arrows in the objects mode and the maze, and A. On v0.1.0: Space, E, H, T, B and C; their code hasn't changed since.
+- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode and settings for the runs, the program's variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys were tried separately, in XRoar. v0.4.0 and v0.4.1 change no keys, and they weren't tried again for them. Z (v1.0.0) was tested by setting its bit in the key table just after the key scan, in the objects demo entered from the menu with the 2 key: four presses gave zoom 2, 3, 1, 2, and the mode stayed in the objects; it hasn't been pressed by hand yet. H and ENTER (v0.8.0) were tested in the scripts by setting their bits in the key table just after the key scan, in each demo: each opened that demo's page, and BREAK on the page went back to the demo (the line test without running again); at the menu they do nothing. W was tested the same way in the objects demo, entered from the menu with the 2 key so the setting starts as the program sets it: the first W shows the wireframe (all 12 cube edges, `WIRE ON`), the second removes hidden lines again. An earlier test set the setting to $FF first and missed that W didn't work from start-up; Daniel found it by pressing W on a test disk. C was tested the same way in v0.8.0 in the menu, the objects and the maze: each press moves the line colour (palette register $FFB1) to the next of its four colours, and the mode stays the same. Of the v0.8.0 keys, W and H were pressed by hand on a v0.8.0 test disk (that is how the W fault was found; which machine it ran on wasn't recorded). The fixed W, ENTER and C haven't been pressed by hand since. The keys added in v0.6.0 (F, G, V and the arrows in grid mode) were tried by hand on 12 December 2026 on the original Tandy CoCo 3 (GIME87, 6309), in smooth and grid modes, and worked; no figures were recorded. In the scripts, they were tested by setting the variables they set, and the grid moves by setting the arrow bits in the key table just after the key scan. The P key added in v0.5.0 was tried by hand on 11 December 2026, in XRoar on a PC and on a real CoCo 3, and worked in both. Its handling was also tested in the scripts, by setting P's bit in the program's key table just after the key scan. On v0.3.0: D in both modes. On v0.2.0: 1, 2, 3, BREAK (Esc), the arrows in the objects mode and the maze, and A. On v0.1.0: Space, E, H, T, B and C; their code hasn't changed since. In v1.0.0 R (raster bars, was B), B (buffers, was D) and O (next object, was Space in the objects) were tested by setting their bits in the key table just after the key scan, in the menu, the objects and the maze: R turned the bars on and off in all three, B switched 3 → 2 → 3 buffers in the objects and the maze, O stepped to the next object, and D and Space in the objects no longer did anything. They haven't been pressed by hand yet.
 - **Not measured:** anything on real hardware beyond [On a real CoCo 3](#on-a-real-coco-3), and the 29,868 cycles per field (262 lines × 114 cycles) that turn field counts into cycles. If the GIME runs a different number of lines, every cycle figure scales with it.
 - **The interrupt:** the 60 Hz handler runs during every test, and its cycles are counted in: about 40 cycles a field, roughly 0.13%. That's an estimate from the code.
 

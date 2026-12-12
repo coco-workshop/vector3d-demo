@@ -54,12 +54,12 @@ It doesn't go back to BASIC: press reset when you've finished.
 | `1` `2` `3` | anywhere | line test, objects, maze |
 | `BREAK` | anywhere | back to the main menu (`Esc` in XRoar) |
 | `C` | anywhere | change the line colour (green, white, yellow, cyan) |
-| `B` | anywhere | raster bars: the border shows how long each stage takes |
+| `R` | anywhere | raster bars: the border shows how long each stage takes |
 | `T` | objects, maze | time 64 frames without waiting for the screen, and show the cycles per frame |
 | `P` | objects, maze | time each stage (clearing, line drawing, the rest) over 4 × 256 frames, and show them on the timing line |
-| `D` | objects, maze | three buffers (the default) or two; the status line shows which (`BUF:3`) |
+| `B` | objects, maze | buffers: three (the default) or two; the status line shows which (`BUF:3`) |
 | `Space` | line test | run it again |
-| `Space` | objects | next object |
+| `O` | objects | next object |
 | `E` | objects | erase by clearing the whole picture area, or only the rows drawn last time |
 | `W` | objects | wireframe, or hidden lines removed |
 | `Z` | objects | zoom: three sizes (1.0, 1.3 and 1.6 times); the dotted box shows the area each one can reach |
@@ -80,11 +80,11 @@ Measured for v1.0.0 in XRoar's emulation, at 1.79 MHz. On an original Tandy CoCo
 | Steep lines, cycles per pixel | 32.8 | 24.7 |
 | Setting up a line, cycles | 394 | 321 |
 | Clearing the whole screen, cycles | 10,617 | 9,683 |
-| Cube, hidden lines removed, cycles per frame (zoom 1 / zoom 3) | 19,600 / 27,067 | 16,334 / 22,401 |
-| Dodecahedron, hidden lines removed (zoom 1 / zoom 3) | 31,734 / 38,735 | 26,134 / 32,668 |
+| Cube, hidden lines removed, cycles per frame (zoom 1 / zoom 3) | 19,600 / 26,134 | 16,334 / 22,401 |
+| Dodecahedron, hidden lines removed (zoom 1 / zoom 3) | 31,734 / 39,201 | 26,134 / 32,668 |
 | Maze, start view (smooth mode) | 74,670 | 55,069 |
-| Frame rate, three buffers: cube / dodecahedron / maze (zoom 1) | 55 / 51 / 23 fps | 57 / 55 / 31 fps |
-| Frame rate, two buffers: cube / dodecahedron / maze (zoom 1) | 56 / 32 / 19 fps | 56 / 56 / 29 fps |
+| Frame rate, three buffers: cube / dodecahedron / maze (zoom 1) | 60 / 56 / 24 fps | 60 / 60 / 32 fps |
+| Frame rate, two buffers: cube / dodecahedron / maze (zoom 1) | 60 / 33 / 20 fps | 60 / 60 / 30 fps |
 
 Grid mode, every one of its 2,830 poses timed: with the maze drawn 4 cells deep (V4), every pose of this map fits in four fields on a 6809 and three on a 6309. Run with the text as well, a fixed **15 fps on a 6809** and **20 fps on a 6309** lost no frames at the 30 slowest poses. At the full depth of 7, the slowest poses take up to 175,941 cycles on a 6809 (six fields). Details in [docs/TECHNICAL.md](docs/TECHNICAL.md#grid-mode-key-g).
 
@@ -96,7 +96,7 @@ Where a frame's time goes, from the P key (6809, share of the frame):
 | Dodecahedron, zoom 1 | 10% | 34% | 56% |
 | Maze, start view | 13% | 19% | 68% |
 
-One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does, apart from the frames that redraw the text. With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 32 to 51 frames a second on a 6809.
+One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does (59.7 measured, at every zoom). With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 33 to 56 frames a second on a 6809.
 
 ## Building
 

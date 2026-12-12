@@ -9,7 +9,7 @@ TXT	macro
 
 ; enter double-buffered drawing: clear both buffers, show buffer 0
 enterdb
-	jsr	unpatch		; D or a restart during a profile ends it
+	jsr	unpatch		; B (buffers) or a restart during a profile ends it
 	clr	<prof
 	clr	<pdone		; a result belongs to the mode it was taken in
 	clr	<bench
@@ -41,6 +41,7 @@ enterdb
 	std	<ftick
 	clr	<fps10
 	clr	<fps10+1
+	clr	<fpsd
 	lda	<nbuf
 	sta	<txtd
 	jmp	ratereset
@@ -60,7 +61,7 @@ t_o3	fcc	/3   MAZE/
 	fcb	0
 t_oc	fcc	/C   LINE COLOUR/
 	fcb	0
-t_ob	fcc	/B   RASTER BARS/
+t_ob	fcc	/R   RASTER BARS/
 	fcb	0
 t_of	fcc	/F   FRAME RATE/
 	fcb	0
@@ -305,7 +306,7 @@ t_zoom	fcc	/, ZOOM:/
 	fcb	0
 t_m2k	fcc	/ARROWS:TURN, A:SPIN, Z:ZOOM/
 	fcb	0
-t_m2l	fcc	/SPACE:OBJ, H:HELP, BREAK:MENU/
+t_m2l	fcc	/O:OBJ, H:HELP, BREAK:MENU/
 	fcb	0
 
 m2	jsr	enterdb
@@ -360,8 +361,10 @@ m2	jsr	enterdb
 	tst	<bench		; no text during a timing run
 	lbne	@nt
 	tst	<txtd		; text only when it has changed
-	lbeq	@nt
-	dec	<txtd
+	bne	@tx
+	jsr	fpsonly		; or just the FPS figure
+	lbra	@nt
+@tx	dec	<txtd
 	jsr	cleartext
 	ldx	#BUF
 	ldy	#t_obj		; "OBJ:CUBE, BUF:3, FPS:58.1"
@@ -376,6 +379,7 @@ m2	jsr	enterdb
 @n2	ldy	#t_sep
 	jsr	prt
 	jsr	status
+	jsr	pfpsl
 	TXT	0,1
 	ldy	#t_m2a
 	jsr	prt
@@ -420,7 +424,7 @@ m2	jsr	enterdb
 	jsr	globkeys
 	lbne	mainlp
 	lda	<press+7
-	bita	#$08		; SPACE: next object
+	bita	#$02		; 'O': next object
 	beq	@k1
 	lda	<objn
 	inca
@@ -467,7 +471,7 @@ m2	jsr	enterdb
 	com	<spin
 	lda	<nbuf
 	sta	<txtd
-@k5	jsr	keyD
+@k5	jsr	keyB
 	lbne	m2
 	jmp	@lp
 
@@ -879,8 +883,10 @@ m3	jsr	enterdb
 	tst	<bench		; no text during a timing run
 	bne	@nt
 	tst	<txtd
-	beq	@nt
-	dec	<txtd
+	bne	@tx
+	jsr	fpsonly		; or just the FPS figure
+	bra	@nt
+@tx	dec	<txtd
 	clra
 	ldb	#7
 	jsr	clearband
@@ -889,11 +895,12 @@ m3	jsr	enterdb
 	jsr	clearband
 	ldb	#183		; that clear zeroed the end of this fence row
 	jsr	dotrow
-	ldx	#BUF		; "BUF:3, FPS:31.4, RATE:FREE"
+	ldx	#BUF		; "BUF:3, RATE:FREE, FPS:31.4"
 	jsr	status
 	ldy	#t_sep
 	jsr	prt
 	jsr	prate
+	jsr	pfpsl
 	jsr	mzline
 @nt	jsr	endframe
 	jsr	scankeys
@@ -905,7 +912,7 @@ m3	jsr	enterdb
 @mp	jsr	keyP
 	beq	@mv
 	jsr	startprof
-@mv	jsr	keyD
+@mv	jsr	keyB
 	lbne	m3
 	lda	<press+7
 	bita	#$01		; 'G': smooth or grid steps

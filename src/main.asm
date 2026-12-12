@@ -160,6 +160,8 @@ bxc0	rmb	1		; first byte column
 bxk	rmb	1		; 7-byte pushes a row (2 or 3)
 bxend	rmb	2		; BUF + first column + width: a row's end
 bcnt	rmb	1
+fpsd	rmb	1		; FPS figure alone needs redrawing in this many buffers
+fpsat	rmb	2		; its screen address (set by a full text redraw)
 DPEND	equ	*
 
 ; ---------------------------------------------------------------- code
@@ -331,7 +333,7 @@ scankeys
 	sta	$FF02
 	rts
 
-; global keys: 1/2/3 mode, BREAK menu, B raster bars, C colour.
+; global keys: 1/2/3 mode, BREAK menu, R raster bars, C colour, H/ENTER help, F frame rate.
 ; Z = no mode change.
 globkeys
 	lda	<press+2
@@ -367,7 +369,7 @@ globkeys
 	lda	#4
 	bra	@set
 @c2	lda	<press+2
-	bita	#$01		; 'B'
+	bita	#$04		; 'R': raster bars
 	beq	@d
 	com	<rbars
 	clr	$FF9A
@@ -510,9 +512,9 @@ endframe
 	jsr	udiv
 	ldd	<mr+2
 	std	<fps10
-	lda	<nbuf
-	sta	<txtd
-@x	rts
+	lda	<nbuf		; only the FPS figure changed: redraw just that
+	sta	<fpsd		; (a whole text redraw cost a maze frame on a
+@x	rts			; 6809 about 16,000 cycles, and showed as a hitch)
 
 ; start an unlocked 64-frame timing run (key T)
 NBENCHF	equ	64
@@ -967,9 +969,9 @@ zsetup	ldx	#zbox
 	sta	,x
 	rts
 
-; key D: switch between 2 and 3 buffers (Z clear = switched; the mode
+; key B: switch between 2 and 3 buffers (Z clear = switched; the mode
 ; then starts again, which clears all three buffers)
-keyD	lda	<press+4
+keyB	lda	<press+2
 	bita	#$01
 	beq	@x
 	lda	<nbuf
@@ -1154,7 +1156,7 @@ pdec1	std	<mr+2
 	adda	#'0'
 	jmp	pchr
 
-; status row 0: "BUF:3, FPS:58.1" at X (after any "OBJ:CUBE, ")
+; "BUF:3" at X
 cpun	fcc	/6809/
 	fcb	0
 cpuh	fcc	/6309/
@@ -1167,11 +1169,58 @@ status	ldy	#t_bufl
 	jsr	prt
 	lda	<nbuf
 	adda	#'0'
-	jsr	pchr
-	ldy	#fpst
+	jmp	pchr
+
+; ", FPS:58.1" at X, always last on its row. Notes where the figure
+; goes, so that when only the figure changes it can be redrawn alone.
+pfpsl	ldy	#fpst
 	jsr	prt
+	stx	<fpsat
+; the FPS figure at X: "58.1" or "9.5" then spaces to 4 characters, so
+; a shorter figure leaves no old digit behind. Each character overwrites
+; its whole cell, so nothing needs clearing. Digits by subtraction (fps10
+; is at most 600): a few hundred cycles, not a 32-bit division per digit.
+pfpsv	pshs	x
 	ldd	<fps10
-	jmp	pdec1l
+	clr	<dig		; tens
+@t	cmpd	#100
+	blo	@o
+	subd	#100
+	inc	<dig
+	bra	@t
+@o	lda	#'0'		; ones in A, tenths in B
+@u	cmpb	#10
+	blo	@p
+	subb	#10
+	inca
+	bra	@u
+@p	pshs	b
+	ldb	<dig
+	beq	@n
+	pshs	a
+	tfr	b,a
+	adda	#'0'
+	jsr	pchr
+	puls	a
+@n	jsr	pchr
+	lda	#'.'
+	jsr	pchr
+	puls	a
+	adda	#'0'
+	jsr	pchr
+	tst	<dig
+	bne	@x
+	lda	#' '		; 3 characters: pad to 4
+	jsr	pchr
+@x	puls	x,pc
+
+; the FPS figure alone, in the buffer being drawn, if it's due
+fpsonly	tst	<fpsd
+	beq	@x
+	dec	<fpsd
+	ldx	<fpsat
+	bra	pfpsv
+@x	rts
 
 ; "CPU:6809" at X
 t_cpul	fcc	/CPU:/
@@ -1586,7 +1635,7 @@ hp1
 	fcc	"SPACE  RUN THE TEST AGAIN"
 	fcb	0
 	fcb	8
-	fcc	"B      RASTER BARS IN THE BORDER"
+	fcc	"R      RASTER BARS IN THE BORDER"
 	fcb	0
 	fcb	9
 	fcc	"C      LINE COLOUR"
@@ -1606,7 +1655,7 @@ hp2
 	fcc	"OBJECTS - KEYS"
 	fcb	0
 	fcb	2
-	fcc	"SPACE  NEXT OBJECT"
+	fcc	"O      NEXT OBJECT"
 	fcb	0
 	fcb	3
 	fcc	"ARROWS TURN IT: LEFT/RIGHT SPIN,"
@@ -1633,7 +1682,7 @@ hp2
 	fcc	"Z      ZOOM: 3 SIZES"
 	fcb	0
 	fcb	11
-	fcc	"D      3 OR 2 BUFFERS"
+	fcc	"B      3 OR 2 BUFFERS"
 	fcb	0
 	fcb	12
 	fcc	"F      FRAME RATE: FREE, 60, 30,"
@@ -1654,7 +1703,7 @@ hp2
 	fcc	"       LINES, REST (4 X 256)"
 	fcb	0
 	fcb	18
-	fcc	"B      RASTER BARS IN THE BORDER"
+	fcc	"R      RASTER BARS IN THE BORDER"
 	fcb	0
 	fcb	19
 	fcc	"C      LINE COLOUR"
@@ -1692,7 +1741,7 @@ hp3
 	fcc	"       CELLS (V7 ON LAST LINE)"
 	fcb	0
 	fcb	8
-	fcc	"D      3 OR 2 BUFFERS"
+	fcc	"B      3 OR 2 BUFFERS"
 	fcb	0
 	fcb	9
 	fcc	"F      FRAME RATE: FREE, 60, 30,"
@@ -1713,7 +1762,7 @@ hp3
 	fcc	"       LINES, REST (4 X 256)"
 	fcb	0
 	fcb	15
-	fcc	"B      RASTER BARS IN THE BORDER"
+	fcc	"R      RASTER BARS IN THE BORDER"
 	fcb	0
 	fcb	16
 	fcc	"C      LINE COLOUR"
