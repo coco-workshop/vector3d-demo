@@ -65,7 +65,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 | `Z` | objects | zoom: three sizes (1.0, 1.3 and 1.6 times); the dotted box shows the area each one can reach |
 | arrows | objects | turn the object (left and right spin it, up and down tip it); this stops the automatic spin |
 | `A` | objects | automatic spin on or off |
-| arrows | maze | walk and turn; in grid mode, step one cell or turn 90° (4 frames each) |
+| arrows | maze | walk and turn; in grid mode, step one cell (4 frames) or turn 90° (8 frames) |
 | `G` | maze | smooth movement or grid steps |
 | `V` | maze | view depth: 7, 5, 4 or 3 portals (the bottom line shows `VIEW:7`) |
 | `F` | anywhere | frame rate: free, or fixed at 60, 30, 20 or 15 frames a second (`RATE:30` on the status line) |
@@ -86,7 +86,7 @@ Measured for v1.0.0 in XRoar's emulation, at 1.79 MHz. On an original Tandy CoCo
 | Frame rate, three buffers: cube / dodecahedron / maze (zoom 1) | 60 / 56 / 23 fps | 60 / 60 / 32 fps |
 | Frame rate, two buffers: cube / dodecahedron / maze (zoom 1) | 60 / 33 / 20 fps | 60 / 60 / 30 fps |
 
-Grid mode, every one of its 2,830 poses timed: with the maze drawn 4 cells deep (V4), every pose of this map fits in four fields on a 6809 and three on a 6309. Run with the text as well, a fixed **15 fps on a 6809** and **20 fps on a 6309** lost no frames at the 30 slowest poses. At the full depth of 7, the slowest poses take up to 179,674 cycles on a 6809 (six fields). Details in [docs/TECHNICAL.md](docs/TECHNICAL.md#grid-mode-key-g).
+Grid mode, every one of its 4,814 poses timed: with the maze drawn 4 cells deep (V4), every pose of this map fits in four fields on a 6809 and three on a 6309. Run with the text as well, a fixed **15 fps on a 6809** and **20 fps on a 6309** lost no frames at the 30 slowest poses. At the full depth of 7, the slowest poses take up to 181,541 cycles on a 6809 (six fields). Details in [docs/TECHNICAL.md](docs/TECHNICAL.md#grid-mode-key-g).
 
 Where a frame's time goes, from the P key (6809, share of the frame):
 

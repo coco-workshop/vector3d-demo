@@ -274,9 +274,10 @@ class Demo:
         return d
 
     def grid_poses(self):
-        """Every pose grid mode can show: each open cell's centre at 16
-        yaws, and 1-3 quarters of each step between open cells, facing
-        either way along it. (x, z in world units, yaw)."""
+        """Every pose grid mode can show: each open cell's centre at 32
+        yaws (every 8: turns go in steps of 8), and 1-3 quarters of each
+        step between open cells, facing either way along it. (x, z in
+        world units, yaw)."""
         m = self.r.read(self.S['maze'], 256)
         open_ = lambda i, j: 0 <= i < 16 and 0 <= j < 16 and m[j * 16 + i] == 0
         poses = []
@@ -285,7 +286,7 @@ class Demo:
                 if not open_(i, j):
                     continue
                 cx, cz = i * 64 + 32, j * 64 + 32
-                poses += [(cx, cz, y) for y in range(0, 256, 16)]
+                poses += [(cx, cz, y) for y in range(0, 256, 8)]
                 if open_(i + 1, j):
                     poses += [(cx + 16 * k, cz, y) for k in (1, 2, 3) for y in (64, 192)]
                 if open_(i, j + 1):

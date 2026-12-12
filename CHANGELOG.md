@@ -15,6 +15,8 @@ The first major version. v0.8.0 was never released; its changes are listed here 
 - **Box clear for the objects:** each zoom has a box worked out at build time from a worst-case bound, and only the box is cleared, instead of rows 24-175 across the screen. Clearing a cube frame on a 6809: 8,283 → 3,150 cycles at zoom 1. Cube, hidden lines removed: 24,734 → 19,600 cycles a frame (6809), 21,000 → 16,334 (6309). At zoom 3 the cube takes 26,134 on a 6809, still inside one field.
 - **The fence:** a dotted outline round the area each demo draws in, the objects' box (all four sides) and the maze's rows. It's drawn once per buffer when a mode starts; no frame draws or clears it. For that, the maze's near plane moved from 47 to 47.5 units (the nearest walls are one row shorter at each end) and its clear covers rows 10-182.
 
+- **Grid turns take 8 frames** of 11.25° instead of 4 of 22.5° (steps still take 4). The big jumps between turn frames looked like lines left on the screen (filmed by Daniel; in XRoar every turn frame matched a fresh render of its pose, so nothing was really left behind). Four more grid pose tables (8, 24, 40, 56 past an axis, 8 KB in block $35) keep every turn frame on a table; start-up takes 55 fields on a 6809 (35 before).
+
 **Screens and keys**
 
 - **Fix: a hitch about every second in the maze** (seen on the real CoCo 3). Each FPS update redrew all the status text in each buffer in turn, which cost about 16,300 cycles a frame in the maze on a 6809 and 32,400 for the objects, for three frames in a row. Now only the FPS figure is reprinted, in place: about 700 cycles. The cube now holds 59.7 fps (54-57 before). FPS is therefore last on its row; the maze's top row reads `BUF:3, RATE:FREE, FPS:31.4`.

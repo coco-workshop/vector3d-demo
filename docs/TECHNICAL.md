@@ -31,11 +31,12 @@ The program takes the machine over from BASIC and never returns.
 | `$0167` | BASIC's print hook: `LOADM` puts a `JMP` here, which starts the program (the same trick as adventure-demo) |
 | `$0400-$0DFF` | stack (S starts at `$0E00`) |
 | `$0E00-$41FF` | generated code and tables (`src/gen.asm`): sine, row addresses, reciprocals, the font, unrolled clear and vertical-line code, the line routines, compiled objects, benchmark lines, the maze map |
-| `$4200-$5E8C` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas; 355 bytes are left before the guard |
+| `$4200-$5FB5` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas; 58 bytes are left before the guard |
 | `$5FF0-$5FFF` | guard: the band clear may write up to 6 bytes below the screen window |
 | `$6000-$7FFF` | the buffer being drawn, through MMU slot 3 (`$FFA3`): one of physical blocks `$30`, `$31` and `$32` |
 | `$6000-$6583` (load only) | the help pages (from v0.7.0), loaded by `LOADM` into free BASIC RAM and copied to `$B800` first thing at start-up; there's no room for them below the screen window |
 | `$B800-$BFFF` | the help pages at run time, in block `$34` (1,412 of 2,048 bytes used) |
+| `$C000-$DFFF` | grid pose tables 7-10 (from v1.0.0), in physical block `$35`, mapped through slot 6 (`$FFA6`) at start-up |
 | `$8000-$B7FF` | the maze's grid pose tables (from v0.6.0), in physical blocks `$33` and `$34`, mapped through slots 4 and 5 (`$FFA4`, `$FFA5`) at start-up. BASIC's RAM copy of its ROM normally sits there; the program doesn't use BASIC. Both blocks exist on a 128K machine |
 
 The generated code goes first at a fixed address, so editing the hand-written code doesn't move the tables. In v1.0.0 it ends at `$4134`; the build stops if it ever reaches `$4200`, where the hand-written code starts.
@@ -253,22 +254,25 @@ G switches the maze between smooth movement and grid steps; the bottom line says
 
 #### Grid pose tables
 
-In grid mode the camera is only ever in one of 7 poses relative to its cell, apart from which way it faces:
+In grid mode the camera is only ever in one of 11 poses relative to its cell, apart from which way it faces:
 
 | Pose | Where | Yaw |
 |---|---|---|
 | 0 | centre | on the axis |
 | 1-3 | centre | 16, 32, 48 past it (the in-between frames of a turn) |
 | 4-6 | ¼, ½, ¾ of a step along it | on the axis |
+| 7-10 | centre | 8, 24, 40, 56 past it (from v1.0.0: turns take 8 frames) |
 
-At start-up the program works out, for each of the 7, every lattice point the maze can ask for (16 × 16), with its own `getpt` and `projx`: camera-space X and Z, screen x and the reciprocal, 8 bytes each, 14 KB in all. That takes about 35 fields on a 6809 and 21 on a 6309, counted to the first frame of the menu. In grid mode, each frame:
+Turns take 8 frames of 11.25° from v1.0.0 (4 of 22.5° before); steps still take 4. A 90° turn in 4 frames moved nearly every line on the screen by a long way from one frame to the next, and at 30 frames a second the eye, a camera and an LCD all see two such frames at once, which looked like lines left on the screen (Daniel filmed it). In XRoar every frame of a turn was the same as a fresh render of its pose (120 frames of turns and steps on each CPU), so nothing was really left behind: the steps were too big. Poses 7-10 give the extra angles their own tables, so turning frames are as fast as any other grid frame.
+
+At start-up the program works out, for each of the 7, every lattice point the maze can ask for (16 × 16), with its own `getpt` and `projx`: camera-space X and Z, screen x and the reciprocal, 8 bytes each, 2 KB a pose, 22 KB in all. That takes 55 fields on a 6809 and 33 on a 6309, counted to the first frame of the menu (35 and 21 with v0.6.0's 7 poses). In grid mode, each frame:
 
 - `getpt` looks the point up instead of working it out. A pose facing another way is the same pose with the grid turned, so the indices are mapped per facing: (u, v) = (a, b), (15−b, a), (15−a, 15−b) or (b, 15−a). Half a step facing −z or −x, the camera is exactly on a cell boundary, v is one less, and the one row that falls off the table is worked out instead. The mapping was checked in Python against the program's own arithmetic: every looked-up point is the same X and Z, to the bit.
 - `projx` gives the stored answer when it's asked for exactly the X, Z of one of the last two points looked up, and works it out otherwise (a clipped end, say). Same routine, same inputs: the same answer.
 
 Smooth mode doesn't use any of this: the seven calls to `getpt` and `projx` are re-pointed only while a frame is in a table pose, the way P switches stages off. Smooth mode pays only the check, about 30 cycles a frame.
 
-**Same pictures:** every pose grid mode can show (2,830 of them: each open cell's centre at 16 yaws, and the in-between frames of every step) was drawn with the tables on and off, at depths 7 and 4, on both CPUs. All were identical.
+**Same pictures:** every pose grid mode can show (4,814 of them from v1.0.0: each open cell's centre at 32 yaws, and the in-between frames of every step; 2,830 with v0.6.0's 16 yaws) was drawn with the tables on and off, at depths 7 and 4, on both CPUs. All were identical.
 
 #### What the tables saved, and what they cost
 
@@ -279,7 +283,7 @@ Before building them, the maze's maths was measured by calling one routine twice
 | Start | 94,970 → 78,636 (−17%) | 67,786 → 62,419 (−8%) |
 | Cell (7,4), facing −x | 80,153 → 68,019 (−15%) | 55,535 → 51,918 (−7%) |
 
-The 6309 gains less because its `MULD` makes projecting cheap already. A first version of the lookup, with one general routine for all facings, saved only 10% on a 6809 and nothing on a 6309; one short routine per facing doubled the saving. The cost: 14 KB of RAM in blocks `$33-$34`, 929 bytes more code (1,014 bytes left below the screen window), and the start-up time above.
+The 6309 gains less because its `MULD` makes projecting cheap already. A first version of the lookup, with one general routine for all facings, saved only 10% on a 6809 and nothing on a 6309; one short routine per facing doubled the saving. The cost: 14 KB of RAM in blocks `$33-$34` (22 KB in `$33-$35` from v1.0.0), 929 bytes more code (1,014 bytes left below the screen window then), and the start-up time above.
 
 #### Slowest frames
 
@@ -287,20 +291,20 @@ Every grid pose timed with T, with the tables, cycles per frame:
 
 | Depth | CPU | Median | Worst | Fit 3 fields (20 fps) | Fit 2 fields (30 fps) |
 |---|---|---|---|---|---|
-| 7 | 6809 | 49,002 | 179,674 | 93.9% | 68.5% |
-| 7 | 6309 | 37,801 | 134,872 | 98.7% | 86.5% |
-| 4 | 6809 | 46,202 | 113,405 | 99.3% | 82.2% |
-| 4 | 6309 | 36,868 | 82,603 | 100% | 97.1% |
+| 7 | 6809 | 47,602 | 181,541 | 93.4% | 69.5% |
+| 7 | 6309 | 37,335 | 135,339 | 98.4% | 86.4% |
+| 4 | 6809 | 45,735 | 113,871 | 99.2% | 81.7% |
+| 4 | 6309 | 35,934 | 84,003 | 100% | 96.7% |
 
-v1.0.0. The slowest poses all look along the long corridor in row 1 of the map, where a deep view sees nearly every cell. v0.6.0 measured, in the same order, medians of 48,535, 38,268, 46,202 and 36,868 and worst poses of 177,341, 134,406, 109,671 and 81,670 cycles; depth 5 (v0.6.0 only) 47,602 / 134,872 on a 6809 and 37,801 / 103,137 on a 6309. Before the [blank-frame](#blank-frames-near-walls-and-doorways-v100) fix, the same build measured medians of 47,602, 37,801, 45,268 and 36,401 and worst poses of 175,941, 133,005, 108,738 and 80,736: the corners fix gains grid poses about 1% (standing in a cell's centre facing along an axis rarely leaves an opening just behind a corner), and the blank-frame fix costs 1-4%.
+v1.0.0, all 4,814 poses, including the 1,984 in-between angles of the 8-frame turns. On the 2,830 poses of the 4-frame turns, the same v1.0.0 renderer measured medians of 49,002, 37,801, 46,202 and 36,868 and worst poses of 179,674, 134,872, 113,405 and 82,603. The slowest new pose is one of the in-between angles (216, half way between 208 and 224), on the same corridor. The slowest poses all look along the long corridor in row 1 of the map, where a deep view sees nearly every cell. v0.6.0 measured, in the same order, medians of 48,535, 38,268, 46,202 and 36,868 and worst poses of 177,341, 134,406, 109,671 and 81,670 cycles; depth 5 (v0.6.0 only) 47,602 / 134,872 on a 6809 and 37,801 / 103,137 on a 6309. Before the [blank-frame](#blank-frames-near-walls-and-doorways-v100) fix, the same build measured medians of 47,602, 37,801, 45,268 and 36,401 and worst poses of 175,941, 133,005, 108,738 and 80,736: the corners fix gains grid poses about 1% (standing in a cell's centre facing along an axis rarely leaves an opening just behind a corner), and the blank-frame fix costs 1-4%.
 
 T leaves out the text, so the rates were also run as the program runs them, text included, 240 fields at each of the 30 slowest poses and 30 random ones (depth 4, v1.0.0, `run.py rates`):
 
 | CPU | Rate | Slowest 30 poses | Random 30 poses |
 |---|---|---|---|
-| 6809 | 20 fps | 411 of 2,254 frames late | none late (2,400) |
-| 6809 | **15 fps** | **none late** (1,799 frames) | none late (1,800) |
-| 6309 | 30 fps | 1,198 of 2,984 late | 9 of 3,595 late |
+| 6809 | 20 fps | 702 of 2,157 frames late | none late (2,400) |
+| 6809 | **15 fps** | **none late** (1,800 frames) | none late (1,800) |
+| 6309 | 30 fps | 1,445 of 2,861 late | none late (3,600) |
 | 6309 | **20 fps** | **none late** (2,400 frames) | none late (2,400) |
 
 So with a view 4 cells deep, every pose of this map fits in four fields on a 6809 and three on a 6309, and with the text as well, 15 frames a second on a 6809 and 20 on a 6309 lost no frames at the slowest poses. Measured in XRoar; a different map with longer open views would need checking again (`run.py grid`).

@@ -287,9 +287,11 @@ start	orcc	#$50		; IRQ and FIRQ off while we set up
 	lda	#$FF
 	sta	<spin		; ... and turning by themselves
 	lda	#$33		; grid pose tables: blocks $33-$34 at $8000-$BFFF
-	sta	$FFA4
-	lda	#$34
+	sta	$FFA4		; (help pages in the top 2K of $34) and block $35
+	lda	#$34		; at $C000-$DFFF (the poses turned by 8, 24, 40, 56)
 	sta	$FFA5
+	lda	#$35
+	sta	$FFA6
 	jsr	gbuild		; about 0.6 s on a 6809 (the screen stays blank)
 	lda	#MAXD
 	sta	<maxd

@@ -787,11 +787,17 @@ edges	ldy	<oedg
 
 ; ---------------------------------------------------------- grid steps
 ; In grid mode the camera stands in a cell centre facing along an axis.
-; UP / DOWN step one cell forward / back, LEFT / RIGHT turn 90 degrees,
-; each over GSTEPS frames. Yaw 0 faces +z, 64 +x, 128 -z, 192 -x.
+; UP / DOWN step one cell forward / back over GSTEPS frames, LEFT / RIGHT
+; turn 90 degrees over GTSTEPS frames. Yaw 0 faces +z, 64 +x, 128 -z,
+; 192 -x. Turns take twice as many frames as steps: a turn moves nearly
+; every line on the screen, and in 4 steps of 22.5 degrees consecutive
+; pictures differ so much that the eye (and a camera, and an LCD) sees
+; two at once, like lines left behind. 8 steps of 11.25 degrees look
+; like movement. Every angle a turn passes through has a pose table.
 GSTEPS	equ	4
+GTSTEPS	equ	8
 GMOVE	equ	64*16/GSTEPS	; per frame, 12.4 units
-GTURN	equ	64/GSTEPS
+GTURN	equ	64/GTSTEPS
 gfwd	fcb	0,1,1,0,0,-1,-1,0	; facing -> (di, dj)
 
 ; snap to the centre of the camera's cell and the nearest axis
@@ -833,7 +839,9 @@ gridcam	tst	<ganim
 	beq	@f
 	lda	#GTURN
 @t	sta	<gdy
-	bra	@st
+	lda	#GTSTEPS	; a turn takes GTSTEPS frames
+	sta	<ganim
+	bra	@go
 @f	lda	<keys+3
 	bita	#$08		; UP
 	beq	@b
@@ -1138,12 +1146,14 @@ shr6	lsra
 ; ------------------------------------------------- grid pose tables
 ; In grid mode the camera is only ever in one of a few poses relative
 ; to its cell: at the centre facing 0, 16, 32 or 48 (0-3 below), or 1-3
-; quarters of a step along +z facing 0 (4-6); any other facing is one
-; of these turned by 90, 180 or 270 degrees. For each of the seven, the
+; quarters of a step along +z facing 0 (4-6), or at the centre facing
+; 8, 24, 40 or 56 (7-10, the in-between angles of a turn); any other
+; facing is one of these turned by 90, 180 or 270 degrees. For each, the
 ; program works out every lattice point it can ask for (16 x 16) with
 ; its own getpt and projx at start-up, and keeps
 ;   X, Z (camera space), screen x, RZ   (8 bytes)
-; in RAM blocks $33-$34, mapped at $8000-$B7FF. Then in grid mode:
+; in RAM blocks $33-$35, mapped at $8000-$B7FF and $C000-$DFFF (gbase).
+; Then in grid mode:
 ; - getpt looks the point up instead of working it out;
 ; - projx gives the stored answer when asked for exactly a stored X, Z
 ;   (the last two points looked up), and works it out otherwise (a
@@ -1165,13 +1175,38 @@ gcanon	fdb	(8*64+32)*16,(8*64+32)*16	; x, z (12.4); yaw below
 	fcb	0
 	fdb	(8*64+32)*16,(8*64+32)*16+768
 	fcb	0
-NGPOSE	equ	7
+	fdb	(8*64+32)*16,(8*64+32)*16	; 7-10: centre, turned 8, 24, 40,
+	fcb	8				; 56 (the in-between angles of
+	fdb	(8*64+32)*16,(8*64+32)*16	; an 8-frame turn)
+	fcb	24
+	fdb	(8*64+32)*16,(8*64+32)*16
+	fcb	40
+	fdb	(8*64+32)*16,(8*64+32)*16
+	fcb	56
+NGPOSE	equ	11
+
+; A = pose -> A = high byte of its table: poses 0-6 at $8000 + pose * $800
+; (blocks $33-$34; $B800 up holds the help pages), 7-10 at $C000 +
+; (pose - 7) * $800 (block $35)
+gbase	cmpa	#7
+	blo	@l
+	suba	#7
+	lsla
+	lsla
+	lsla
+	adda	#$C0
+	rts
+@l	lsla
+	lsla
+	lsla
+	adda	#GTAB/256
+	rts
 ; build the tables (at start-up, after the CPU is known)
-; For each of the 7 poses: put the camera there (gcanon), run campre,
+; For each of the 11 poses: put the camera there (gcanon), run campre,
 ; and store every one of the 16 x 16 lattice points with its projection.
 ; Built with the same getpc and projc the program uses for every frame,
 ; on this CPU, so the stored answers are exactly what they would compute.
-; 8 bytes x 256 points = 2K per pose, at GTAB + pose * $800.
+; 8 bytes x 256 points = 2K per pose, where gbase says.
 gbuild	clra
 @p	pshs	a
 	ldb	#5
@@ -1186,10 +1221,7 @@ gbuild	clra
 	sta	<yaw
 	jsr	campre
 	lda	,s
-	lsla			; table base: GTAB + pose * $800
-	lsla
-	lsla
-	adda	#GTAB/256
+	jsr	gbase		; table base
 	clrb
 	tfr	d,x
 	clr	<gu
@@ -1250,15 +1282,23 @@ gclass	clr	<gpa		; no looked-up points yet
 	anda	#$0F
 	lbne	@off
 	lda	<yaw
-	bita	#15
+	bita	#7
 	lbne	@off
-	anda	#$30		; turn: 16, 32, 48 past an axis -> pose 1-3
-	beq	@ax
+	anda	#$38		; turned 8-56 past an axis: poses 1-3 for 16, 32,
+	beq	@ax		; 48; poses 7-10 for 8, 24, 40, 56
+	bita	#8
+	beq	@ev
 	lsra
 	lsra
 	lsra
 	lsra
-	ldb	<ti
+	adda	#7
+	bra	@cc
+@ev	lsra
+	lsra
+	lsra
+	lsra
+@cc	ldb	<ti
 	cmpb	#32
 	lbne	@off
 	ldb	<tj
@@ -1299,10 +1339,7 @@ gclass	clr	<gpa		; no looked-up points yet
 	beq	@ok
 	adda	#3
 @ok	sta	<gpose		; A = pose
-	lsla			; table base
-	lsla
-	lsla
-	adda	#GTAB/256
+	jsr	gbase		; table base
 	sta	<gpbase
 	clr	<gpbase+1
 	lda	<yaw		; facing -> which lookup routine (1-4), and
