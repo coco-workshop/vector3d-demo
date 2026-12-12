@@ -290,7 +290,7 @@ What this says:
 
 ### On a real CoCo 3
 
-The P profile was run on an original Tandy CoCo 3 (GIME87) with a 6309 on 11 December 2026 (v0.5.0), and photographed:
+The P profile was run on an original Tandy CoCo 3 (GIME87) with a 6309 on 11 December 2026 (v0.5.0); the figures were read off the screen:
 
 | Maze start view, 6309 | Pass 1 (T) | Clear | Lines | Rest |
 |---|---|---|---|---|
@@ -302,10 +302,6 @@ Pass 1 and clearing are identical. Of the four passes, only pass 3 (no line draw
 The cube was also profiled, but turned by hand to another angle than the XRoar runs, so only its clearing compares: 7,583 cycles per frame on both. Lines and rest depend on the angle.
 
 What this doesn't show: both sides turn fields into cycles with the same 29,868 cycles per field, so the comparison checks how much work fits in a field, not that number itself.
-
-| Real CoCo 3, maze start view | Real CoCo 3, cube turned by hand |
-|---|---|
-| ![P result for the maze start view on a Tandy CoCo 3 (GIME87) with a 6309](images/real-maze-6309.jpg) | ![P result for the cube on a Tandy CoCo 3 (GIME87) with a 6309](images/real-cube-6309.jpg) |
 
 ### v0.4.1 against v0.4.0 and v0.3.0
 

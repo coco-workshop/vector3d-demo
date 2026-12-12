@@ -5,7 +5,7 @@ All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 ## v0.5.1 - 2026-12-11
 
 - **Fix:** a P result stayed on screen after changing mode, where it looked like that mode's result (seen on a real CoCo 3: the cube's figures under the maze). Starting a mode now clears it.
-- **First real-hardware comparison:** P on an original Tandy CoCo 3 (GIME87) with a 6309 matches XRoar for the maze start view to within one field (117 cycles per frame); photos and figures in docs/TECHNICAL.md. The P key has been tried by hand in XRoar and on the real machine.
+- **First real-hardware comparison:** P on an original Tandy CoCo 3 (GIME87) with a 6309 matches XRoar for the maze start view to within one field (117 cycles per frame); figures in docs/TECHNICAL.md. The P key has been tried by hand in XRoar and on the real machine.
 - Pictures re-taken.
 
 ## v0.5.0 - 2026-12-11
