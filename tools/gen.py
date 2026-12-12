@@ -278,15 +278,22 @@ for d, step, dp in (("d", 32, False), ("u", -32, False), ("D", 32, True), ("U", 
     p = f"s{d}"
     emit(f"{p}slots")
     emit("\tfdb\t" + ",".join(f"{p}{k}" for k in range(8)) + f",{p}be")
+    # slot k: plot bit k; on a row step, the step code falls straight
+    # into slot k+1 (slot 8 is the byte end)
     for k in range(8):
+        nxt = f"{p}{k + 1}" if k < 7 else f"{p}be"
         emit(f"{p}{k}\tora\t#${MASKS[k]:02X}")
         emit("\tsubb\t<ldyv" if dp else "\tsubb\t#0")
-        emit(f"\tbcs\t{p}y{k}")
+        emit(f"\tbcc\t{nxt}")
+        emit(f"{p}y{k}\taddb\t<ldxv" if dp else f"{p}y{k}\taddb\t#0")
+        emit("\tsta\t,x")
+        emit(f"\tleax\t{step},x")
+        emit("\tlda\t,x")
     emit(f"{p}be\tsta\t,x+")
     emit("\tdec\t<lcnt")
     emit(f"\tbeq\t{p}lb")
     emit("\tlda\t,x")
-    emit(f"\tbra\t{p}0")
+    emit(f"\tjmp\t{p}0")
     emit(f"{p}lb\tpshs\td")
     emit("\tldu\t<pptr")
     emit("\tlda\t#$7E")
@@ -295,13 +302,7 @@ for d, step, dp in (("d", 32, False), ("u", -32, False), ("D", 32, True), ("U", 
     emit("\tstd\t1,u")
     emit("\tpuls\td")
     emit("\tlda\t,x")
-    emit(f"\tbra\t{p}0")
-    for k in range(8):
-        emit(f"{p}y{k}\taddb\t<ldxv" if dp else f"{p}y{k}\taddb\t#0")
-        emit("\tsta\t,x")
-        emit(f"\tleax\t{step},x")
-        emit("\tlda\t,x")
-        emit(f"\tbra\t{p}{k + 1 if k < 7 else 'be'}")
+    emit(f"\tjmp\t{p}0")
     if not dp:
         # write dy and dx into the code, unless they're already there
         emit(f"{p}patch\tldd\t<ldxv")
@@ -316,42 +317,51 @@ for d, step, dp in (("d", 32, False), ("u", -32, False), ("D", 32, True), ("U", 
         emit(f"{p}last\tfdb\t0")
 
 # --- steep (y-major) lines, top to bottom, x right (R) or left (L) -----
-# 6809: A scratch, B error, X address, Y row count.
-# 6309: OIM sets the bit in memory, W is the row count.
+# 6809 (t): A scratch, B error, X address, Y row count.
+# 6309 (q): OIM sets the bit in memory, W is the row count.
+# Lower-case p in the label = dx/dy patched into the code (long lines),
+# upper-case P = read from the direct page (short lines).
+# Slots are laid out in drawing order, so an x step falls straight into
+# the next slot.
 for cpu in ("t", "q"):
     for d in ("R", "L"):
-        p = f"{cpu}{d}"
-        emit(f"{p}slots")
-        emit("\tfdb\t" + ",".join(f"{p}{k}" for k in range(8)))
-        for k in range(8):
-            l = lab()
-            if cpu == "t":
-                emit(f"{p}{k}\tlda\t,x")
-                emit(f"\tora\t#${MASKS[k]:02X}")
-                emit("\tsta\t,x")
-                emit("\tleax\t32,x")
-                emit("\tleay\t-1,y")
-            else:
-                emit(f"{p}{k}\toim\t#${MASKS[k]:02X},,x")
-                emit("\tleax\t32,x")
-                emit("\tdecw")
-            emit(f"\tbne\t{l}")
-            emit("\trts")
-            emit(f"{l}\tsubb\t<ldxv")
-            emit(f"\tbcc\t{p}{k}")
-            emit("\taddb\t<ldyv")
-            if d == "R":
-                if k < 7:
-                    emit(f"\tbra\t{p}{k + 1}")
+        for patched in (True, False):
+            p = f"{cpu}{d}{'p' if patched else 'P'}"
+            order = list(range(8)) if d == "R" else list(range(7, -1, -1))
+            emit(f"{p}slots")
+            emit("\tfdb\t" + ",".join(f"{p}{k}" for k in range(8)))
+            for i, k in enumerate(order):
+                l = lab()
+                if cpu == "t":
+                    emit(f"{p}{k}\tlda\t,x")
+                    emit(f"\tora\t#${MASKS[k]:02X}")
+                    emit("\tsta\t,x")
+                    emit("\tleax\t32,x")
+                    emit("\tleay\t-1,y")
                 else:
-                    emit("\tleax\t1,x")
-                    emit(f"\tjmp\t{p}0")
-            else:
-                if k > 0:
-                    emit(f"\tbra\t{p}{k - 1}")
-                else:
-                    emit("\tleax\t-1,x")
-                    emit(f"\tjmp\t{p}7")
+                    emit(f"{p}{k}\toim\t#${MASKS[k]:02X},,x")
+                    emit("\tleax\t32,x")
+                    emit("\tdecw")
+                emit(f"\tbne\t{l}")
+                emit("\trts")
+                emit(f"{l}\tsubb\t#0" if patched else f"{l}\tsubb\t<ldxv")
+                emit(f"{p}s{k}\tequ\t{l}")
+                emit(f"\tbcc\t{p}{k}")
+                emit(f"{p}a{k}\taddb\t#0" if patched else f"{p}a{k}\taddb\t<ldyv")
+                if i == 7:                      # wrap to the next byte
+                    emit("\tleax\t1,x" if d == "R" else "\tleax\t-1,x")
+                    emit(f"\tjmp\t{p}{order[0]}")
+            if patched:
+                emit(f"{p}patch\tldd\t<ldxv")
+                emit(f"\tcmpd\t{p}last")
+                emit(f"\tbeq\t{p}same")
+                emit(f"\tstd\t{p}last")
+                for k in range(8):
+                    emit(f"\tsta\t{p}s{k}+1")
+                for k in range(8):
+                    emit(f"\tstb\t{p}a{k}+1")
+                emit(f"{p}same\trts")
+                emit(f"{p}last\tfdb\t0")
 
 # --- benchmark line sets ----------------------------------------------------
 import random

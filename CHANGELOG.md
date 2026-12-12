@@ -2,6 +2,16 @@
 
 All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
+## v0.4.0 - 2026-12-11
+
+The second optimisation pass, on the line loops. Measured in XRoar; the figures, and the comparison with v0.3.0, are in docs/TECHNICAL.md.
+
+- **Shallow lines:** the step to the next row is now inside each pixel's slot and falls into the next one, so it no longer branches out and back.
+- **Steep lines:** the slots are laid out in drawing order, so a step across falls through. Lines 48 rows or longer have dx and dy written into the code, as shallow lines already did.
+- **Result:** 45-degree lines are 9-10% faster and steep lines 7% faster on a 6809. Whole frames gain 0-4%. Every frame checked drew the same pixels as v0.3.0.
+- **Looked at and not written:** drawing steep lines a run of rows at a time. By a count of cycles it only wins for runs of 7 rows or more.
+- Pictures re-taken, now drawn straight from the frame buffer.
+
 ## v0.3.0 - 2026-12-11
 
 The first optimisation pass. Each change was measured on its own, in XRoar; the figures are in docs/TECHNICAL.md.

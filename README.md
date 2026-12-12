@@ -62,19 +62,19 @@ It doesn't go back to BASIC: press reset when you've finished.
 
 ## Results so far
 
-Measured for v0.3.0 in XRoar's emulation (not yet on real hardware), at 1.79 MHz. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
+Measured for v0.4.0 in XRoar's emulation (not yet on real hardware), at 1.79 MHz. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
 
 | | 6809 | 6309 (native mode) |
 |---|---|---|
-| Shallow lines, cycles per pixel | 17.1 | 16.3 |
-| Steep lines, cycles per pixel | 32.7 | 24.6 |
-| Setting up a line, cycles | 394 | 335 |
+| Shallow lines, cycles per pixel | 16.6 | 15.6 |
+| Steep lines, cycles per pixel | 30.6 | 23.6 |
+| Setting up a line, cycles | 379 | 335 |
 | Clearing the whole screen, cycles | 10,617 | 9,683 |
-| Cube, hidden lines removed, cycles per frame | 24,734 | 21,000 |
-| Dodecahedron, hidden lines removed | 36,868 | 31,734 |
-| Maze, start view | 95,670 | 69,069 |
-| Frame rate, three buffers: cube / dodecahedron / maze | 55 / 45 / 18 fps | 57 / 52 / 26 fps |
-| Frame rate, two buffers: cube / dodecahedron / maze | 57 / 29 / 15 fps | 57 / 33 / 20 fps |
+| Cube, hidden lines removed, cycles per frame | 24,734 | 20,534 |
+| Dodecahedron, hidden lines removed | 36,868 | 31,268 |
+| Maze, start view | 94,737 | 68,603 |
+| Frame rate, three buffers: cube / dodecahedron / maze | 56 / 45 / 18 fps | 57 / 52 / 26 fps |
+| Frame rate, two buffers: cube / dodecahedron / maze | 56 / 29 / 15 fps | 57 / 34 / 20 fps |
 
 One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does, apart from the frames that redraw the text. With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 29 to 45 frames a second on a 6809.
 

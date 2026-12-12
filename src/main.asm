@@ -55,8 +55,13 @@ rr	rmb	1
 tt	rmb	1
 lead	rmb	1
 dig	rmb	1
-v_stR	rmb	2		; CPU specific routine vectors
-v_stL	rmb	2
+v_tRp	rmb	2		; CPU specific: steep slot tables (p patched,
+v_tRP	rmb	2		; P not), patch routines, start routine
+v_tLp	rmb	2
+v_tLP	rmb	2
+v_pR	rmb	2
+v_pL	rmb	2
+v_stc	rmb	2
 v_proj	rmb	2
 v_mdiv	rmb	2
 frames	rmb	1
@@ -136,11 +141,11 @@ DPEND	equ	*
 	setdp	0
 	include	"gen.asm"
 GENEND	equ	*
-	ifgt	GENEND-$4200
-	error	"generated code overlaps $4200"
+	ifgt	GENEND-$4600
+	error	"generated code overlaps $4600"
 	endc
 
-	org	$4200
+	org	$4600
 start	orcc	#$50
 	lds	#$0E00
 	clra
@@ -158,21 +163,23 @@ start	orcc	#$50
 	lda	#1
 	sta	<cpu
 	ldmd	#1		; 6309 native mode
-	ldu	#stL309
-	ldy	#prj309
-	ldd	#mdv309
+	ldx	#vec309
 	bra	@vec
-@m09	ldu	#stL09
-	ldy	#prj09
+@m09	ldx	#vec09
+@vec	ldu	#v_tRp
+	ldb	#7
+@vl	ldy	,x++
+	sty	,u++
+	decb
+	bne	@vl
 	ldd	#mdv09
-@vec	std	<v_mdiv
-	sty	<v_proj
-	stu	<v_stL
-	ldd	#stR09
+	ldy	#prj09
 	tst	<cpu
 	beq	@v1
-	ldd	#stR309
-@v1	std	<v_stR
+	ldd	#mdv309
+	ldy	#prj309
+@v1	std	<v_mdiv
+	sty	<v_proj
 ; GIME: CoCo 3 mode, MMU on, constant $FExx, 256x192x2 graphics
 	sta	$FFD9		; 1.79 MHz
 	lda	#$4C
@@ -226,6 +233,9 @@ mainlp	lda	<mode
 	cmpa	#2
 	lbeq	m2
 	jmp	m3
+
+vec09	fdb	tRpslots,tRPslots,tLpslots,tLPslots,tRppatch,tLppatch,stc09
+vec309	fdb	qRpslots,qRPslots,qLpslots,qLPslots,qRppatch,qLppatch,stc309
 
 ; ---------------------------------------------------------------- IRQ
 irq	lda	$FF02
@@ -862,10 +872,28 @@ line	ldb	<lx1
 	jmp	shcom
 @sR	tst	<ldxv
 	beq	@v0
-	jmp	[v_stR]
+	lda	<ldyv		; long steep lines: patch dx/dy into the code
+	cmpa	#SHORTL
+	blo	@rs
+	jsr	[v_pR]
+	ldu	<v_tRp
+	bra	@rg
+@rs	ldu	<v_tRP
+@rg	lda	<ly0
+	ldb	<lx0
+	jmp	[v_stc]
 @sL	tst	<ldxv
 	beq	@v1
-	jmp	[v_stL]
+	lda	<ldyv
+	cmpa	#SHORTL
+	blo	@ls
+	jsr	[v_pL]
+	ldu	<v_tLp
+	bra	@lg
+@ls	ldu	<v_tLP
+@lg	lda	<ly1
+	ldb	<lx1
+	jmp	[v_stc]
 @v0	lda	<ly0
 	ldb	<lx0
 	bra	vert
@@ -970,16 +998,19 @@ lexit	sta	,x
 	sta	2,u
 	rts
 
-; steep lines, 6809: from (x0,y0) down-right / from (x1,y1) down-left
-stR09	lda	<ly0
-	ldb	<lx0
-	ldu	#tRslots
-	bra	stc09
-stL09	lda	<ly1
-	ldb	<lx1
-	ldu	#tLslots
-stc09	pshs	b
-	jsr	addr
+; steep lines: A = top y, B = its x, U = slot table. 6809 counts rows
+; in Y, 6309 in W.
+stc09	ldx	#rowtab
+	pshs	b
+	tfr	a,b
+	abx
+	abx
+	ldx	,x
+	ldb	,s
+	lsrb
+	lsrb
+	lsrb
+	abx
 	puls	b
 	andb	#7
 	lslb
@@ -992,15 +1023,17 @@ stc09	pshs	b
 	lsrb
 	jmp	,u
 
-stR309	lda	<ly0
-	ldb	<lx0
-	ldu	#qRslots
-	bra	stc309
-stL309	lda	<ly1
-	ldb	<lx1
-	ldu	#qLslots
-stc309	pshs	b
-	jsr	addr
+stc309	ldx	#rowtab
+	pshs	b
+	tfr	a,b
+	abx
+	abx
+	ldx	,x
+	ldb	,s
+	lsrb
+	lsrb
+	lsrb
+	abx
 	puls	b
 	andb	#7
 	lslb
