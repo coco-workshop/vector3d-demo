@@ -51,6 +51,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 | `C` | anywhere | change the line colour (green, white, yellow, cyan) |
 | `B` | anywhere | raster bars: the border shows how long each stage takes |
 | `T` | objects, maze | time 64 frames without waiting for the screen, and show the cycles per frame |
+| `P` | objects, maze | time each stage (clearing, line drawing, the rest) over 4 × 256 frames, and show them on the timing line |
 | `D` | objects, maze | three buffers (the default) or two; the status line shows which |
 | `Space` | line test | run it again |
 | `Space` | objects | next object |
@@ -62,19 +63,27 @@ It doesn't go back to BASIC: press reset when you've finished.
 
 ## Results so far
 
-Measured for v0.4.1 in XRoar's emulation (not yet on real hardware), at 1.79 MHz. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
+Measured for v0.5.0 in XRoar's emulation (not yet on real hardware), at 1.79 MHz. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
 
 | | 6809 | 6309 (native mode) |
 |---|---|---|
 | Shallow lines, cycles per pixel | 16.6 | 15.6 |
-| Steep lines, cycles per pixel | 32.8 | 24.6 |
-| Setting up a line, cycles | 394 | 335 |
+| Steep lines, cycles per pixel | 32.7 | 24.7 |
+| Setting up a line, cycles | 394 | 321 |
 | Clearing the whole screen, cycles | 10,617 | 9,683 |
-| Cube, hidden lines removed, cycles per frame | 24,267 | 21,000 |
-| Dodecahedron, hidden lines removed | 36,868 | 31,268 |
-| Maze, start view | 95,204 | 67,669 |
-| Frame rate, three buffers: cube / dodecahedron / maze | 55 / 44 / 18 fps | 57 / 52 / 26 fps |
-| Frame rate, two buffers: cube / dodecahedron / maze | 56 / 29 / 15 fps | 56 / 35 / 20 fps |
+| Cube, hidden lines removed, cycles per frame | 24,267 | 20,534 |
+| Dodecahedron, hidden lines removed | 36,401 | 30,801 |
+| Maze, start view | 94,737 | 67,669 |
+| Frame rate, three buffers: cube / dodecahedron / maze | 56 / 44 / 18 fps | 57 / 52 / 26 fps |
+| Frame rate, two buffers: cube / dodecahedron / maze | 56 / 29 / 15 fps | 56 / 34 / 20 fps |
+
+Where a frame's time goes, from the P key (6809, share of the frame):
+
+| | Clearing | Drawing lines | Maths and the rest |
+|---|---|---|---|
+| Cube | 34% | 33% | 33% |
+| Dodecahedron | 23% | 29% | 48% |
+| Maze, start view | 10% | 16% | 74% |
 
 One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does, apart from the frames that redraw the text. With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 29 to 45 frames a second on a 6809.
 
@@ -87,6 +96,8 @@ make
 ```
 
 This writes `build/VECTOR.BIN` and `build/vector3d.dsk`.
+
+To check the pictures and re-measure everything in XRoar (`make check`, `make bench`, `make pics`), see [docs/TESTING.md](docs/TESTING.md).
 
 ## How it works
 

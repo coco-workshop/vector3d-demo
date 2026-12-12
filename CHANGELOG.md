@@ -2,6 +2,14 @@
 
 All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
+## v0.5.0 - 2026-12-11
+
+- **Per-stage timing, key P** (objects and maze): four timed passes of 256 frames with clearing and line drawing switched on and off, giving the cycles per frame for clearing, drawing lines and the rest. The result replaces the timing line until T is pressed. A stage is switched off by writing `RTS` over its first byte for the pass, so normal frames don't pay for it. Uses 447 bytes; 1,943 bytes of RAM are left below the screen window.
+- **First results:** the maze spends 65-74% of each frame on maths and only 16-19% drawing lines; the objects split roughly into thirds, with the maths largest for the bigger ones. Tables in docs/TECHNICAL.md.
+- **Tests in the repo:** `tools/xrtest`, with `make check` (pixels against stored frames, both CPUs), `make bench` (all timings as JSON) and `make pics` (the pictures). They run XRoar without a display and drive it through its GDB target; see docs/TESTING.md. XRoar and the ROMs aren't included.
+- **Fix:** in the maze, the camera could still move during a T timing run if a key was held: the check before moving had been written on the same line as the previous instruction, so the assembler took it as a comment.
+- Pictures re-taken, with a new one of the profile line.
+
 ## v0.4.1 - 2026-12-11
 
 - **Steep lines back to v0.3.0's code.** v0.4.0's steep-line change needed two copies of every steep routine and used 1,088 bytes of the free RAM below the screen window, for 0-1 timer steps per frame. Taking it out gives that RAM back (2,397 bytes free again); whole frames are 0-3% slower than v0.4.0, and frame rates are unchanged. The shallow-line change stays.

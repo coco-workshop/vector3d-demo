@@ -9,6 +9,8 @@ TXT	macro
 
 ; enter double-buffered drawing: clear both buffers, show buffer 0
 enterdb
+	jsr	unpatch		; D or a restart during a profile ends it
+	clr	<prof
 	clr	<bench
 	ldd	#0
 	std	<fcyc
@@ -280,7 +282,7 @@ t_hand	fcc	/HAND/
 	fcb	0
 t_m2k	fcc	/ARROWS TURN  A SPIN  D BUFFERS/
 	fcb	0
-t_m2l	fcc	/SPC OBJ E H T  BREAK MENU/
+t_m2l	fcc	/SPC OBJ E H T P  BREAK MENU/
 	fcb	0
 
 m2	jsr	enterdb
@@ -397,8 +399,11 @@ m2	jsr	enterdb
 	lda	<nbuf
 	sta	<txtd
 @k3	jsr	keyT
-	beq	@k4
+	beq	@k6
 	jsr	starttime
+@k6	jsr	keyP
+	beq	@k4
+	jsr	startprof
 @k4	lda	<press+1
 	bita	#$01		; 'A'
 	beq	@k5
@@ -717,10 +722,14 @@ m3	jsr	enterdb
 	jsr	globkeys
 	lbne	mainlp
 	jsr	keyT
-	beq	@mv
+	beq	@mp
 	jsr	starttime
+@mp	jsr	keyP
+	beq	@mv
+	jsr	startprof
 @mv	jsr	keyD
-	lbne	m3	tst	<bench
+	lbne	m3
+	tst	<bench		; no moving during a timing run
 	bne	@nm
 	jsr	movecam
 @nm	jmp	@lp

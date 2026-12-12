@@ -121,7 +121,10 @@ clb	rmb	1
 nl	rmb	2
 nr	rmb	2
 mvd	rmb	2
-	rmb	5		; spare
+prof	rmb	1		; P profile: 0 off, else phase+1 (1-4)
+pdone	rmb	1		; a profile has finished: show its line
+prep	rmb	1		; 64-frame runs left in this phase
+pacc	rmb	2		; ticks so far in this phase
 bench	rmb	1		; frames left in an unlocked timing run
 btick	rmb	2
 fcyc	rmb	4		; last timing run: cycles per frame
@@ -219,7 +222,9 @@ start	orcc	#$50
 	lda	#$FF
 	sta	<spin
 	clr	<mode		; start at the menu
-mainlp	lda	<mode
+mainlp	jsr	unpatch		; a profile cut short by BREAK leaves no RTS behind
+	clr	<prof
+	lda	<mode
 	lbeq	m0
 	cmpa	#1
 	lbeq	m1
@@ -345,6 +350,8 @@ endframe
 	bne	@r
 	ldd	<tick
 	subd	<btick
+	tst	<prof
+	lbne	profrun
 	std	<ma
 	ldd	#29868
 	std	<mb
@@ -410,6 +417,9 @@ NBENCHF	equ	64
 starttime
 @w	tst	<pend
 	bpl	@w
+	clr	<pdone
+	jsr	unpatch		; T during a profile ends the profile
+	clr	<prof
 	lda	#NBENCHF
 	sta	<bench
 	lda	<nbuf
@@ -439,9 +449,14 @@ div10	ldd	#10
 	rts
 
 ; print mr (32 bit unsigned) as 7 characters, right aligned
-p32	pshs	x
-	lda	#7
-	sta	<dig
+p32	lda	#7
+	pshs	x
+	bsr	fmt32
+	puls	x
+	jmp	prt
+; format mr (32 bit unsigned) right aligned in A characters (at most 7);
+; returns Y pointing at the text (in numbuf, ends with a zero byte)
+fmt32	sta	<dig
 	ldu	#numbuf+7
 @d	pshs	u
 	jsr	div10
@@ -459,9 +474,8 @@ p32	pshs	x
 	sta	,-u
 	dec	<dig
 	bra	@f
-@p	puls	x
-	ldy	#numbuf
-	jmp	prt
+@p	tfr	u,y
+	rts
 numbuf	rmb	7
 	fcb	0
 
@@ -478,7 +492,9 @@ timeline
 	beq	@a
 	ldy	#t_run
 	jmp	prt
-@a	ldy	#t_tim
+@a	tst	<pdone
+	lbne	profline
+	ldy	#t_tim
 	jsr	prt
 	ldd	<fcyc
 	std	<mr
@@ -494,6 +510,8 @@ t_mt	fcc	/T/
 t_mk	fcc	/ CYC D BUFS BREAK MENU/
 	fcb	0
 mzline	ldx	#BUF+23*256
+	tst	<pdone
+	lbne	profline
 	ldy	#t_mt
 	jsr	prt
 	ldd	<fcyc
@@ -502,6 +520,188 @@ mzline	ldx	#BUF+23*256
 	std	<mr+2
 	jsr	p32
 	ldy	#t_mk
+	jmp	prt
+
+; ---------------------------------------------------------------- profile
+; Key P: four timed passes of 256 frames each (4 x 64), drawn without
+; waiting for the screen and without text:
+;   pass 1 everything, 2 no clearing, 3 no line drawing, 4 neither.
+; A stage is switched off by writing RTS over the first byte of its
+; routine (clearband, line), so normal frames pay nothing for this.
+; Results, cycles per frame (32 bit each): pres+0 pass 1 ... pres+12
+; pass 4; then clear = p1-p2, lines = p1-p3, rest = p1-clear-lines.
+; Pass 4 is kept to check that the stages add up.
+NPREP	equ	4
+pres	rmb	16
+pclr	rmb	4
+plin	rmb	4
+prst	rmb	4
+psav	fcb	0,0		; first bytes of clearband and line
+t_pc	fcc	/ C/
+	fcb	0
+t_pl	fcc	/ L/
+	fcb	0
+t_pr	fcc	/ R/
+	fcb	0
+
+startprof
+@w	tst	<pend
+	bpl	@w
+	clr	<pdone
+	lda	#1
+	sta	<prof
+	bsr	pphase
+	lda	<nbuf
+	sta	<txtd
+	rts
+
+; set up the pass in prof (1-4): patches, counters, start the run
+pphase	jsr	unpatch
+	lda	<prof
+	deca
+	bita	#1
+	beq	@a
+	lda	clearband
+	sta	psav
+	lda	#$39		; RTS
+	sta	clearband
+	lda	<prof
+	deca
+@a	bita	#2
+	beq	@b
+	lda	line
+	sta	psav+1
+	lda	#$39
+	sta	line
+@b	lda	#NPREP
+	sta	<prep
+	clr	<pacc
+	clr	<pacc+1
+pnext	lda	#NBENCHF
+	sta	<bench
+	ldd	<tick
+	std	<btick
+	rts
+
+; put back whatever pphase wrote over
+unpatch	lda	psav
+	beq	@a
+	sta	clearband
+	clr	psav
+@a	lda	psav+1
+	beq	@b
+	sta	line
+	clr	psav+1
+@b	rts
+
+; end of a 64-frame run during a profile; D = ticks it took
+profrun	addd	<pacc
+	std	<pacc
+	dec	<prep
+	bne	pnext
+; pass done: cycles per frame = ticks * 29868 / 256
+	std	<ma
+	ldd	#29868
+	std	<mb
+	jsr	umul16
+	lda	<prof
+	deca
+	lsla
+	lsla
+	ldx	#pres
+	leax	a,x
+	lda	<mr+1		; >> 8: take bytes 0-2 of mr as bits 8-31
+	ldb	<mr+2
+	std	2,x
+	clr	,x
+	lda	<mr
+	sta	1,x
+	lda	<prof
+	cmpa	#4
+	beq	@done
+	inca
+	sta	<prof
+	jmp	pphase
+@done	jsr	unpatch
+	clr	<prof
+; clear = p1 - p2, lines = p1 - p3, rest = p1 - clear - lines
+	ldx	#pres
+	ldy	#pres+4
+	ldu	#pclr
+	bsr	sub32
+	ldx	#pres
+	ldy	#pres+8
+	ldu	#plin
+	bsr	sub32
+	ldx	#pres
+	ldy	#pclr
+	ldu	#prst
+	bsr	sub32
+	ldx	#prst
+	ldy	#plin
+	ldu	#prst
+	bsr	sub32
+	bsr	pmk
+	lda	#1
+	sta	<pdone
+	lda	<nbuf
+	sta	<txtd
+	ldd	<tick		; restart the frame-rate window
+	std	<ftick
+	clr	<frames
+	rts
+
+; ,u = ,x - ,y (32 bit, big-endian); U may equal X
+sub32	ldd	2,x
+	subd	2,y
+	pshs	d
+	ldd	,x
+	sbcb	1,y
+	sbca	,y
+	std	,u
+	puls	d
+	std	2,u
+	rts
+
+; "T nnnnn C nnnnn L nnnnn R nnnnn": pass 1 and the three stages, made
+; into text once when the profile ends, so redrawing it costs no more
+; than the T line
+profstr	rmb	32
+pmk	ldu	#profstr
+	lda	#'T'
+	sta	,u+
+	ldy	#pres
+	bsr	@n
+	ldy	#t_pc
+	bsr	@s
+	ldy	#pclr
+	bsr	@n
+	ldy	#t_pl
+	bsr	@s
+	ldy	#plin
+	bsr	@n
+	ldy	#t_pr
+	bsr	@s
+	ldy	#prst
+	bsr	@n
+	clr	,u
+	rts
+@n	ldd	,y
+	std	<mr
+	ldd	2,y
+	std	<mr+2
+	lda	#6
+	pshs	u
+	jsr	fmt32
+	puls	u
+@s	lda	,y+
+	beq	@x
+	sta	,u+
+	bra	@s
+@x	rts
+
+profline
+	ldy	#profstr
 	jmp	prt
 
 ; clear the objects mode's text rows (0-23 and 176-191)
@@ -523,6 +723,11 @@ keyD	lda	<press+4
 	sta	<nbuf
 	andcc	#$FB
 @x	rts
+
+; key P pressed? (Z clear = yes)
+keyP	lda	<press+0
+	bita	#$04
+	rts
 
 ; key T pressed? (Z clear = yes)
 keyT	lda	<press+4

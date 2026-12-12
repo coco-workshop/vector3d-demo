@@ -1,0 +1,54 @@
+# Testing in XRoar
+
+The timings, pixel checks and pictures in this repo come from scripts in [`tools/xrtest`](../tools/xrtest) that run the program in [XRoar](https://www.6809.org.uk/xroar/), without a window, and drive it through XRoar's GDB target. They read and write memory and registers, and use breakpoints to change modes at a safe point and to count frames.
+
+## What you need
+
+- **XRoar 1.13.1 or later**, built with its GDB target (the default). Without a display is enough, for example:
+
+  ```
+  ./configure --without-gtk3 --without-gtk2 --without-gtkgl --without-sdl3 \
+      --without-sdl2 --without-opengl --without-alsa --without-oss --without-pulse
+  make
+  ```
+
+- **The CoCo 3 ROMs**, `coco3.rom` and `disk11.rom` (Disk BASIC 1.1), dumped from your own machine. They aren't included.
+- **Python 3**, and Pillow for the pictures.
+- **lwtools**, to build the program (see the [README](../README.md#building)).
+
+Tell the scripts where XRoar and the ROMs are:
+
+```
+export XROAR=/path/to/xroar
+export XROAR_ROMS=/path/to/roms
+```
+
+## Running
+
+| Command | What it does | Time here |
+|---|---|---|
+| `make check` | Draws 18 object frames and 6 maze views on each CPU and compares them byte for byte with [`refs.json`](../tools/xrtest/refs.json) | about 5 minutes |
+| `make bench` | The line test, then for each object and the maze: T timing, P profile, and frames per second with 3 and 2 buffers. Prints JSON | about 15 minutes per CPU |
+| `make pics` | Re-takes the pictures in `docs/images` (all but the raster bars) | about 3 minutes |
+
+`run.py check 6809` or `run.py bench 6309` runs one CPU.
+
+Every run starts XRoar afresh, loads the program from `build/vector3d.dsk` with `LOADM"VECTOR"` (typed in by XRoar), and runs as fast as the emulator goes (`-no-ratelimit`). The program's own 60 Hz field counter keeps the time, so the results are in emulated time and don't depend on the PC.
+
+## How the measurements are made
+
+- **T timing:** the script calls the routine the T key calls and reads the result: cycles per frame over 64 frames drawn without waiting for the screen, one field over 64 frames being about 467 cycles.
+- **P profile:** likewise for the P key. Four passes of 256 frames: everything, no clearing, no line drawing, neither; about 117 cycles per field over 256 frames. See [TECHNICAL.md](TECHNICAL.md#per-stage-timing-key-p).
+- **Frames per second:** a breakpoint at the end of each frame counts the frames over 240 fields, after 90 fields to settle.
+- **Line test:** the program's own results, in fields for 64 passes.
+- **Pictures and pixel checks:** the buffer on show is read through MMU slot 3, so the pictures are exactly what was in memory.
+
+## Where XRoar matches XRoar Online
+
+The same v0.4.1 binary gave the same line-test counts in XRoar 1.13.1 here as in XRoar Online. Timings of the spinning objects can differ by one timer step between runs of the same build, because the timing doesn't start at the same angle every time.
+
+## Not covered
+
+- **Keys.** XRoar can type into BASIC, but not press keys in a running program, so the scripts call the routines the keys call. The keys themselves are tried by hand.
+- **The raster bars**, which are in the border, not the frame buffer.
+- **Real hardware.** Everything here is emulated, including the 29,868 cycles per field that turn fields into cycles.

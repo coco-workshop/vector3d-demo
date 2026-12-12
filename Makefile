@@ -15,7 +15,17 @@ build/VECTOR.BIN: src/main.asm src/modes.asm src/gen.asm
 build/vector3d.dsk: build/VECTOR.BIN tools/mkdsk.py
 	$(PYTHON) tools/mkdsk.py $@ build/VECTOR.BIN
 
+# Tests in XRoar: see docs/TESTING.md (needs XROAR and XROAR_ROMS set)
+check: all
+	$(PYTHON) tools/xrtest/run.py check both
+
+bench: all
+	$(PYTHON) tools/xrtest/run.py bench both
+
+pics: all
+	$(PYTHON) tools/xrtest/run.py pics
+
 clean:
 	rm -rf build src/gen.asm
 
-.PHONY: all clean
+.PHONY: all clean check bench pics

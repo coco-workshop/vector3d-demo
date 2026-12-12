@@ -174,7 +174,7 @@ Everything else is the same code, just faster in native mode. The interrupt hand
 
 ## Measuring
 
-There are three ways, from rough to exact.
+There are four ways, from rough to exact.
 
 1. **Cycles per frame (key T).** 64 frames are drawn without waiting for the screen and without text, timed by counting 60 Hz fields: `cycles = fields × 29,868 / 64`. That's to within one field over 64 frames: about ±470 cycles per frame.
 2. **Raster bars (key B).** The border changes colour at each stage. In the objects mode: blue while clearing, red while working out the picture, green while drawing lines, white while drawing text. In the maze, working out and drawing are one stage (red). The height of each band is its time; a frame that takes several fields fills the border several times over.
@@ -184,7 +184,34 @@ There are three ways, from rough to exact.
    The same view on a 6309, in XRoar, showed the white band running from the end of the green to the bottom of the screen, with no black. By the code, the border should go black as soon as the frame is queued, before the wait, so that picture isn't explained yet.
 3. **Logic analyser.** `$FF20` bit 1 (the serial port's output) is high from the start of a frame's work to the moment it asks for a flip. That's the line to time on real hardware.
 
+4. **Per-stage timing (key P).** See below.
+
 29,868 cycles a field assumes 262 lines of 114 cycles at 1.79 MHz. That's an assumption about the GIME; it hasn't been measured on this board.
+
+### Per-stage timing (key P)
+
+P, in the objects mode or the maze, makes four timed passes of 256 frames each, drawn without waiting for the screen and without text:
+
+| Pass | Clearing | Line drawing |
+|---|---|---|
+| 1 | on | on |
+| 2 | off | on |
+| 3 | on | off |
+| 4 | off | off |
+
+A stage is switched off by writing `RTS` over the first byte of its routine (`clearband`, `line`) for the pass, and the byte is put back afterwards. So a normal frame pays nothing for the feature. From the passes:
+
+- **clear** = pass 1 − pass 2
+- **lines** = pass 1 − pass 3: drawing only. Working out which lines to draw, projecting and clipping stay in the rest.
+- **rest** = pass 1 − clear − lines: the maths (turning, projecting, hidden-line tests, the maze's portals and clipping), plus the frame's own overheads.
+
+Pass 4 measures the rest directly. Comparing it with the rest worked out from the other passes checks that the stages don't interact: in the runs below they agreed to within two fields (234 cycles).
+
+The result replaces the timing line: `T 24617 C  8400 L  8050 R  8167` (on the third row in the objects mode, the bottom row in the maze), until T is pressed. 256 frames make one field worth about 117 cycles per frame, four times finer than T. Leaving the mode, BREAK, D or T during a run ends it and puts the routines back. The full figures are in memory too (`pres`, `pclr`, `plin`, `prst`; see the map file), which is how the scripts in [TESTING.md](TESTING.md) read them.
+
+The text is made once, when the profile ends; redrawing it costs no more than the T line. (A first version formatted the four numbers at every redraw, which took the cube with two buffers from 56.4 to 53.7 frames a second.)
+
+![The profile line after P, cube on a 6309](images/profile.png)
 
 ## Results
 
@@ -199,14 +226,14 @@ There are three ways, from rough to exact.
 | Lines | Pixels per pass | 6809 fields | 6809 cycles per pixel | 6309 fields | 6309 cycles per pixel |
 |---|---|---|---|---|---|
 | Shallow: 128 across, up to 63 down | 4,128 | 147 | 16.6 | 138 | 15.6 |
-| Steep: 128 down, up to 63 across | 4,128 | 291 | 32.8 | 218 | 24.6 |
-| 45 degrees, 100 pixels | 3,232 | 195 | 28.1 | 189 | 27.2 |
+| Steep: 128 down, up to 63 across | 4,128 | 290 | 32.7 | 219 | 24.7 |
+| 45 degrees, 100 pixels | 3,232 | 196 | 28.3 | 189 | 27.2 |
 | Vertical, 128 pixels | 4,128 | 166 | 18.7 | 154 | 17.4 |
-| Short: 4 pixels, all directions | 128 | 27 | 98.4 (394 a line) | 23 | 83.8 (335 a line) |
+| Short: 4 pixels, all directions | 128 | 27 | 98.4 (394 a line) | 22 | 80.2 (321 a line) |
 
-Clearing all 6,144 bytes, 256 times: **10,617** cycles each on a 6809, **9,683** on a 6309. (One 6809 run, the one in the picture, gave 10,500: one field less over the 256 clears.)
+Clearing all 6,144 bytes, 256 times: **10,617** cycles each on a 6809, **9,683** on a 6309. Single runs have come out one field lower over the 256 clears: 10,500 on a 6809 (v0.4.1) and 9,567 on a 6309 (the v0.5.0 picture).
 
-The cycles per pixel are as the program shows them (it rounds down). Repeated runs differ by up to one field per set; the pictures come from other runs than the table (6809: 147, 290, 196, 166, 27; 6309: 138, 219, 189, 154, 22).
+The cycles per pixel are as the program shows them (it rounds down). Repeated runs differ by up to one field per set; the pictures come from other runs than the table (6809: 147, 291, 195, 166, 27; 6309: 138, 218, 189, 154, 23).
 
 ### Objects
 
@@ -216,26 +243,50 @@ Cycles per frame from the T key: 64 frames, drawn without waiting for the screen
 
 | Object | Erase | Lines | 6809 cycles | 6309 cycles | 6809 fps, 3 / 2 buffers | 6309 fps, 3 / 2 buffers |
 |---|---|---|---|---|---|---|
-| Cube (8 vertices, 12 edges) | full | hidden removed | 24,267 | 21,000 | 55.2 / 56.4 | 57.2 / 56.2 |
-| Cube | full | wireframe | 26,601 | 22,401 | 55.2 / 56.4 | 56.2 / 56.4 |
-| Cube | band | hidden removed | 19,600 | 16,334 | 56.9 / 56.4 | 57.9 / 56.4 |
-| Icosahedron (12, 30) | full | hidden removed | 38,735 | 32,201 | 42.5 / 29.1 | 51.2 / 30.0 |
-| Icosahedron | full | wireframe | 42,935 | 35,468 | 38.4 / 28.8 | 45.9 / 29.1 |
-| Icosahedron | band | hidden removed | 32,668 | 27,067 | 48.9 / 29.3 | 56.4 / 56.4 |
-| Dodecahedron (20, 30) | full | hidden removed | 36,868 | 31,268 | 44.2 / 28.8 | 52.2 / 35.2 |
-| Dodecahedron | full | wireframe | 40,135 | 33,601 | 41.2 / 29.1 | 48.9 / 29.8 |
-| Dodecahedron | band | hidden removed | 30,801 | 25,667 | 51.7 / 33.8 | 56.4 / 56.2 |
+| Cube (8 vertices, 12 edges) | full | hidden removed | 24,267 | 20,534 | 56.4 / 56.4 | 56.7 / 56.2 |
+| Cube | full | wireframe | 26,601 | 22,867 | 54.7 / 56.4 | 56.2 / 56.2 |
+| Cube | band | hidden removed | 19,600 | 16,334 | 56.2 / 56.2 | 57.9 / 56.2 |
+| Icosahedron (12, 30) | full | hidden removed | 38,268 | 32,201 | 42.2 / 29.0 | 50.2 / 29.7 |
+| Icosahedron | full | wireframe | 42,468 | 35,468 | 38.4 / 29.1 | 45.9 / 29.0 |
+| Icosahedron | band | hidden removed | 32,668 | 27,067 | 49.2 / 29.1 | 56.4 / 56.4 |
+| Dodecahedron (20, 30) | full | hidden removed | 36,401 | 30,801 | 44.4 / 28.8 | 52.2 / 34.1 |
+| Dodecahedron | full | wireframe | 40,135 | 33,134 | 41.2 / 29.1 | 48.7 / 29.7 |
+| Dodecahedron | band | hidden removed | 31,268 | 25,667 | 50.9 / 33.2 | 55.9 / 56.2 |
 
-Frame rates were counted from the program's own flips over 240 fields. With two buffers they step between 60, 30 and 20, because a frame waits for the next field. They're a little under 60 because about one frame in 16 also redraws the status text, and that frame takes two fields. Three buffers help whenever a frame takes more than one field. For the cube, which fits in one, three buffers have come out slightly lower than two on the 6809 in most runs (v0.3.0: 54.7 against 56.7; v0.4.1: 55.2 against 56.4). Whether that gap is real or run-to-run spread hasn't been worked out.
+Frame rates were counted from the program's own flips over 240 fields. With two buffers they step between 60, 30 and 20, because a frame waits for the next field. They're a little under 60 because about one frame in 16 also redraws the status text, and that frame takes two fields. Three buffers help whenever a frame takes more than one field. For the cube, which fits in one, three buffers have come out slightly lower than two on the 6809 in most runs (v0.3.0: 54.7 against 56.7; v0.4.1: 55.2 against 56.4), though v0.5.0 measured 56.4 for both. Whether that gap is real or run-to-run spread hasn't been worked out.
 
 ### Maze
 
 | View | 6809 cycles per frame | 6309 cycles per frame | 6809 fps, 3 / 2 buffers | 6309 fps, 3 / 2 buffers |
 |---|---|---|---|---|
-| Start: cell (1,1), facing north up a corridor | 95,204 | 67,669 | 18.5 / 14.7 | 25.7 / 19.9 |
-| Cell (7,4), turned to 200 (the picture at the top of the README) | 75,136 | 55,535 | 23.2 / 19.8 | 31.2 / 29.0 |
+| Start: cell (1,1), facing north up a corridor | 94,737 | 67,669 | 18.3 / 14.7 | 25.7 / 19.9 |
+| Cell (7,4), turned to 200 (the picture at the top of the README) | 74,670 | 55,069 | 23.1 / 20.0 | 31.3 / 28.8 |
 
 The 6309 saves 26-28% here, mostly from `MULD` and `DIVQ` in projecting and clipping.
+
+### Where the time goes (P)
+
+Cycles per frame from the P key, v0.5.0, in XRoar 1.13.1. The objects are full clear with hidden lines removed, still at the angle where the profile started (the timing doesn't turn them); the maze views are the two above. Percentages are of pass 1.
+
+| Scene | CPU | Pass 1 (all) | Clear | Lines | Rest | Pass 4 (rest, measured) |
+|---|---|---|---|---|---|---|
+| Cube | 6809 | 24,617 | 8,400 (34%) | 8,050 (33%) | 8,167 (33%) | 8,167 |
+| Icosahedron | 6809 | 38,385 | 8,401 (22%) | 12,951 (34%) | 17,033 (44%) | 16,917 |
+| Dodecahedron | 6809 | 36,634 | 8,283 (23%) | 10,733 (29%) | 17,618 (48%) | 17,500 |
+| Maze, start | 6809 | 94,970 | 9,800 (10%) | 15,167 (16%) | 70,003 (74%) | 70,119 |
+| Maze, cell (7,4) | 6809 | 74,903 | 9,567 (13%) | 12,367 (17%) | 52,969 (71%) | 52,735 |
+| Cube | 6309 | 21,000 | 7,583 (36%) | 6,533 (31%) | 6,884 (33%) | 6,883 |
+| Icosahedron | 6309 | 32,318 | 7,701 (24%) | 10,501 (32%) | 14,116 (44%) | 14,117 |
+| Dodecahedron | 6309 | 31,034 | 7,583 (24%) | 8,633 (28%) | 14,818 (48%) | 14,700 |
+| Maze, start | 6309 | 67,786 | 8,867 (13%) | 12,834 (19%) | 46,085 (68%) | 45,968 |
+| Maze, cell (7,4) | 6309 | 55,185 | 8,750 (16%) | 10,500 (19%) | 35,935 (65%) | 35,818 |
+
+What this says:
+
+- **The maze is mostly maths:** 65-74% of each frame is projecting, clipping and walking the portals. Clearing is 10-16% and drawing the lines 16-19%. Faster lines can't help it much; the next gains there have to come from the maths.
+- **The objects are split three ways.** For the cube, clear, lines and rest are a third each. For the icosahedron and dodecahedron the rest (turning, projecting, the hidden-line test) is the biggest part at 44-48%.
+- **Clearing the 3D area costs about 8,300-8,400 cycles a frame on a 6809** (rows 24-175) and about 9,600-9,800 in the maze (rows 8-183), a quarter to a third of an object's frame.
+- **Spread:** the clear figures, which should be the same for every object, vary by up to two fields (234 cycles), and pass 4 agrees with the worked-out rest to within two fields. Treat each stage figure as ±250 cycles.
 
 ### v0.4.1 against v0.4.0 and v0.3.0
 
@@ -293,11 +344,12 @@ The cycle savings are modest (2-6%), from the cheaper line setup. The large chan
 
 ### How these were measured
 
+- **Scripts:** from v0.5.0 the scripts are in the repo, in [`tools/xrtest`](../tools/xrtest); [TESTING.md](TESTING.md) says how to run them. `make bench` produced the tables above for v0.5.0, and `make check` the pixel checks.
 - **Emulator, from v0.4.1:** XRoar 1.13.1 built from source without a display, Tandy CoCo 3 (`-machine coco3`) with the CoCo 3 and Disk BASIC 1.1 ROMs dumped from a real machine, run as fast as it goes (`-no-ratelimit`) and driven through its GDB target: the scripts read and write memory and registers, and use breakpoints to change modes at a safe point and to count frames. The program is loaded from the release disk with `LOADM"VECTOR"`, typed in by XRoar. For the 6309, `-machine-cpu 6309`. The same v0.4.1 binary gave the same line-test counts here as in XRoar Online.
 - **Emulator, before v0.4.1:** XRoar Online (the WebAssembly build), Tandy CoCo 3 with Disk BASIC 2.1 and RS-DOS, RGB monitor, on 11 December 2026. For the 6309, the same page with `-machine-cpu=6309`.
 - **Clock:** 1.79 MHz, set by the program.
 - **Pictures:** from v0.4.0 on, the pictures are drawn from the frame buffer read out of emulated memory, one pixel to a 3×3 square, so they show exactly what was in memory, in the emulator's green. The raster-bar picture is a screenshot of XRoar Online's window, because the border isn't in the frame buffer; it was taken for v0.4.0 and not re-taken for v0.4.1, whose objects code and raster bars are unchanged.
-- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode and settings for the runs, the program's variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys were tried separately, in XRoar. v0.4.0 and v0.4.1 change no keys, and they weren't tried again for them. On v0.3.0: D in both modes. On v0.2.0: 1, 2, 3, BREAK (Esc), the arrows in the objects mode and the maze, and A. On v0.1.0: Space, E, H, T, B and C; their code hasn't changed since.
+- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode and settings for the runs, the program's variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys were tried separately, in XRoar. v0.4.0 and v0.4.1 change no keys, and they weren't tried again for them. The P key added in v0.5.0 hasn't been pressed on a keyboard yet. Its handling was tested in both modes by setting P's bit in the program's key table just after the key scan (a profile started and finished), and its bit is the one the CoCo 3 keyboard matrix gives P (column 0, row 2, next to H, which works). On v0.3.0: D in both modes. On v0.2.0: 1, 2, 3, BREAK (Esc), the arrows in the objects mode and the maze, and A. On v0.1.0: Space, E, H, T, B and C; their code hasn't changed since.
 - **Not measured:** anything on real hardware, and the 29,868 cycles per field (262 lines × 114 cycles) that turn field counts into cycles. If the GIME runs a different number of lines, every cycle figure scales with it.
 - **The interrupt:** the 60 Hz handler runs during every test, and its cycles are counted in: about 40 cycles a field, roughly 0.13%. That's an estimate from the code.
 
@@ -305,7 +357,7 @@ The cycle savings are modest (2-6%), from the cheaper line setup. The large chan
 
 - **No measurements on real hardware yet.** Every figure above comes from XRoar.
 - With three buffers, frames are shown for one field or two, unevenly. Whether that judder shows on a real screen hasn't been looked at.
-- Shallow lines that step every pixel (near 45°) still cost about 28 cycles a pixel on a 6809. Each row step writes and re-reads a byte.
-- Each line still costs about 394 cycles to set up on a 6809 (measured with the 4-pixel lines). The end-of-line patch and its undo are the biggest part left.
-- Every line is drawn with OR, so erasing clears whole rows. Erasing only the bytes each line touched isn't written yet.
-- The maze clips with divides (about 600 cycles each on a 6809, an estimate from the code). Precomputed slopes could avoid most of them.
+- **The maze's maths, first.** P shows it's 65-74% of a maze frame. It clips with divides (about 600 cycles each on a 6809, an estimate from the code); precomputed slopes could avoid most of them. How the rest splits between projecting, clipping and walking the portals hasn't been measured; that needs a finer profile than P.
+- **The objects' maths:** 44-48% of the icosahedron's and dodecahedron's frames.
+- Every line is drawn with OR, so erasing clears whole rows (a quarter to a third of an object's frame). Erasing only the bytes each line touched isn't written yet.
+- Shallow lines that step every pixel (near 45°) still cost about 28 cycles a pixel on a 6809, and each line about 394 cycles to set up. Lines are 16-34% of a frame, so these come after the maths.

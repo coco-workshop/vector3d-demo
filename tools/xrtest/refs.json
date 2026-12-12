@@ -1,0 +1,39 @@
+{
+ "note": "CRC-32 of frames from v0.3.0, v0.4.0 and v0.4.1, which all match (see docs/TESTING.md). objects: 3 objects x hidden on/off x 3 angles, rows 24-175, same on both CPUs. maze: 6 views, rows 8-183.",
+ "objects": [
+  "e38e4a79",
+  "c5494bb4",
+  "95e70d88",
+  "186c0f47",
+  "e9098dc1",
+  "45b0ee2e",
+  "d7c5b756",
+  "3ca1f9f0",
+  "cc0fedb0",
+  "050d9e15",
+  "19da7665",
+  "0a2dcf61",
+  "9ee37260",
+  "34ea14f6",
+  "a864dfb8",
+  "f8940445",
+  "d6a79f63",
+  "b642da64"
+ ],
+ "maze_6809": [
+  "06f8b325",
+  "b2d4271b",
+  "807ab656",
+  "b9da7de2",
+  "3aa39586",
+  "5a146016"
+ ],
+ "maze_6309": [
+  "93179665",
+  "385c094a",
+  "78adb898",
+  "b9da7de2",
+  "1cbd28ed",
+  "8df90168"
+ ]
+}
