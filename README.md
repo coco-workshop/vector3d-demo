@@ -16,17 +16,17 @@ It runs on any CoCo 3 with 128K or more, on a 6809 or a 6309. A 6309 is found by
 | ![A cube](docs/images/cube.png) | ![The maze](docs/images/maze.png) |
 | ![A dodecahedron, hidden lines removed](docs/images/dodeca.png) | ![The same, as a wireframe](docs/images/dodeca-wire.png) |
 | ![The maze in grid mode, 4 cells deep, fixed at 20 frames a second](docs/images/grid.png) | ![The P profile of the cube](docs/images/profile.png) |
-| ![The objects demo's help page (H)](docs/images/help.png) | |
+| ![The cube at zoom 3, in its dotted box](docs/images/zoom3.png) | ![The objects demo's help page (H)](docs/images/help.png) |
 
 ## What's in it
 
 A main menu leads to three demos, and BREAK brings you back to it from any of them:
 
 1. **Line test.** Draws 32 lines of each kind (shallow, steep, 45 degrees, vertical and very short) 64 times over and reports the cycles per pixel, plus the time to clear the screen.
-2. **Objects.** A cube, an icosahedron and a dodecahedron, with or without hidden lines. They spin by themselves, or you can turn them with the arrow keys. There are two ways of erasing the last frame to compare.
+2. **Objects.** A cube, an icosahedron and a dodecahedron, with or without hidden lines, at three sizes (Z). They spin by themselves, or you can turn them with the arrow keys. There are two ways of erasing the last frame to compare.
 3. **Maze.** Walk around a small maze, as you would in a dungeon game, with walls drawn as outlines: smoothly, or in grid steps and 90° turns (G), with a choice of how deep the view goes (V).
 
-The frame rate can be left free or fixed at 60, 30, 20 or 15 frames a second (F).
+The frame rate can be left free or fixed at 60, 30, 20 or 15 frames a second (F). A dotted outline marks the area each demo draws in; it's drawn once, not every frame.
 
 ## Getting started
 
@@ -40,7 +40,7 @@ The frame rate can be left free or fixed at 60, 30, 20 or 15 frames a second (F)
    - **A real drive:** write it to a 35-track disk.
 3. Type `LOADM"VECTOR3D"`. It starts by itself, at the main menu.
 
-So far it has been tried only in XRoar, on a 6809 and on a 6309. VCC, a CoCoSDC and real hardware haven't been tried yet.
+It has been tried in XRoar on a 6809 and on a 6309, and earlier versions (up to v0.6.0) by hand on an original Tandy CoCo 3 with a GIME87 and a 6309. v1.0.0 itself has so far been run only in XRoar. VCC, a CoCoSDC and a CoCo 3 with a 6809 haven't been tried yet.
 
 [release/VECTOR3D.BIN](release/VECTOR3D.BIN) is the same program on its own, for tools that load a binary directly.
 
@@ -57,21 +57,22 @@ It doesn't go back to BASIC: press reset when you've finished.
 | `B` | anywhere | raster bars: the border shows how long each stage takes |
 | `T` | objects, maze | time 64 frames without waiting for the screen, and show the cycles per frame |
 | `P` | objects, maze | time each stage (clearing, line drawing, the rest) over 4 × 256 frames, and show them on the timing line |
-| `D` | objects, maze | three buffers (the default) or two; the status line shows which |
+| `D` | objects, maze | three buffers (the default) or two; the status line shows which (`BUF:3`) |
 | `Space` | line test | run it again |
 | `Space` | objects | next object |
 | `E` | objects | erase by clearing the whole picture area, or only the rows drawn last time |
 | `W` | objects | wireframe, or hidden lines removed |
+| `Z` | objects | zoom: three sizes (1.0, 1.3 and 1.6 times); the dotted box shows the area each one can reach |
 | arrows | objects | turn the object (left and right spin it, up and down tip it); this stops the automatic spin |
 | `A` | objects | automatic spin on or off |
 | arrows | maze | walk and turn; in grid mode, step one cell or turn 90° (4 frames each) |
 | `G` | maze | smooth movement or grid steps |
-| `V` | maze | view depth: 7, 5, 4 or 3 portals (the bottom line shows `V7`) |
-| `F` | anywhere | frame rate: free, or fixed at 60, 30, 20 or 15 frames a second (`F30` on the status line) |
+| `V` | maze | view depth: 7, 5, 4 or 3 portals (the bottom line shows `VIEW:7`) |
+| `F` | anywhere | frame rate: free, or fixed at 60, 30, 20 or 15 frames a second (`RATE:30` on the status line) |
 
 ## Results so far
 
-Measured for v0.6.0 in XRoar's emulation, at 1.79 MHz (v0.7.0 adds the key pages and measures the same to within one timer step; the grid sweep at depth 4 was re-run on it and gave the same figures). On an original Tandy CoCo 3 (GIME87, 6309), the P profile of the maze matched XRoar to within one field (see [docs/TECHNICAL.md](docs/TECHNICAL.md#on-a-real-coco-3)); nothing else has been measured on real hardware yet. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
+Measured for v1.0.0 in XRoar's emulation, at 1.79 MHz. On an original Tandy CoCo 3 (GIME87, 6309), the P profile of the maze (v0.5.0) matched XRoar to within one field (see [docs/TECHNICAL.md](docs/TECHNICAL.md#on-a-real-coco-3)); nothing else has been measured on real hardware yet. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
 
 | | 6809 | 6309 (native mode) |
 |---|---|---|
@@ -79,23 +80,23 @@ Measured for v0.6.0 in XRoar's emulation, at 1.79 MHz (v0.7.0 adds the key pages
 | Steep lines, cycles per pixel | 32.8 | 24.7 |
 | Setting up a line, cycles | 394 | 321 |
 | Clearing the whole screen, cycles | 10,617 | 9,683 |
-| Cube, hidden lines removed, cycles per frame | 24,734 | 21,000 |
-| Dodecahedron, hidden lines removed | 36,401 | 30,801 |
-| Maze, start view (smooth mode) | 94,737 | 67,669 |
-| Frame rate, three buffers: cube / dodecahedron / maze | 55 / 45 / 18 fps | 56 / 52 / 26 fps |
-| Frame rate, two buffers: cube / dodecahedron / maze | 56 / 29 / 15 fps | 56 / 34 / 20 fps |
+| Cube, hidden lines removed, cycles per frame (zoom 1 / zoom 3) | 19,600 / 27,067 | 16,334 / 22,401 |
+| Dodecahedron, hidden lines removed (zoom 1 / zoom 3) | 31,734 / 38,735 | 26,134 / 32,668 |
+| Maze, start view (smooth mode) | 74,670 | 55,069 |
+| Frame rate, three buffers: cube / dodecahedron / maze (zoom 1) | 55 / 51 / 23 fps | 57 / 55 / 31 fps |
+| Frame rate, two buffers: cube / dodecahedron / maze (zoom 1) | 56 / 32 / 19 fps | 56 / 56 / 29 fps |
 
-Grid mode, every one of its 2,830 poses timed: with the maze drawn 4 cells deep (V4), every pose of this map fits in four fields on a 6809 and three on a 6309. Run with the text as well, a fixed **15 fps on a 6809** and **20 fps on a 6309** lost no frames at the 30 slowest poses. At the full depth of 7, the slowest poses take up to 177,341 cycles on a 6809 (six fields). Details in [docs/TECHNICAL.md](docs/TECHNICAL.md#grid-mode-key-g).
+Grid mode, every one of its 2,830 poses timed: with the maze drawn 4 cells deep (V4), every pose of this map fits in four fields on a 6809 and three on a 6309. Run with the text as well, a fixed **15 fps on a 6809** and **20 fps on a 6309** lost no frames at the 30 slowest poses. At the full depth of 7, the slowest poses take up to 175,941 cycles on a 6809 (six fields). Details in [docs/TECHNICAL.md](docs/TECHNICAL.md#grid-mode-key-g).
 
 Where a frame's time goes, from the P key (6809, share of the frame):
 
 | | Clearing | Drawing lines | Maths and the rest |
 |---|---|---|---|
-| Cube | 34% | 33% | 33% |
-| Dodecahedron | 23% | 29% | 48% |
-| Maze, start view | 10% | 16% | 74% |
+| Cube, zoom 1 | 16% | 42% | 42% |
+| Dodecahedron, zoom 1 | 10% | 34% | 56% |
+| Maze, start view | 13% | 19% | 68% |
 
-One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does, apart from the frames that redraw the text. With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 29 to 45 frames a second on a 6809.
+One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does, apart from the frames that redraw the text. With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 32 to 51 frames a second on a 6809.
 
 ## Building
 
@@ -111,7 +112,8 @@ To check the pictures and re-measure everything in XRoar (`make check`, `make be
 
 ## How it works
 
-See [docs/TECHNICAL.md](docs/TECHNICAL.md).
+- [docs/DESIGN.md](docs/DESIGN.md): how the program is put together, with diagrams of its flow, and what each routine does.
+- [docs/TECHNICAL.md](docs/TECHNICAL.md): the techniques, why they were chosen, and every measurement.
 
 ## Licence
 

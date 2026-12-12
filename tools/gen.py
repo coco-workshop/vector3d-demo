@@ -180,12 +180,25 @@ def faces_of(verts):
         faces.append(sorted(on, key=ang))   # CCW about the outward normal
     return faces
 
+# Zoom levels (key Z): each object's coordinate values times these. The
+# compiled vertex code refers to values by index only, so a zoom is just
+# another small value table; nothing per frame depends on which is used.
+ZOOMS = [1.0, 1.3, 1.6]
+
 def make_obj(name, exact, scale):
     """exact: unit coordinates (used to find the faces); stored vertices
-    are those coordinates times scale, rounded to integers."""
+    are those coordinates times scale, rounded to integers. zvals holds
+    the value table for each zoom, in the same order."""
     verts = [tuple(round(c * scale) for c in v) for v in exact]
     vals = sorted({c for v in verts for c in v})
     assert len(vals) <= 8, name
+    ex = sorted({round(c, 9) for v in exact for c in v})
+    assert [round(e * scale) for e in ex] == vals, name
+    zvals = []
+    for z in ZOOMS:
+        zv = [round(e * scale * z) for e in ex]
+        assert zv == sorted(set(zv)) and all(-127 <= c <= 127 for c in zv), (name, z)
+        zvals.append(zv)
     faces = faces_of(exact)
     edges = {}
     for fi, f in enumerate(faces):
@@ -195,7 +208,7 @@ def make_obj(name, exact, scale):
             edges.setdefault(key, []).append(fi)
     for k, fl in edges.items():
         assert len(fl) == 2
-    return dict(name=name, verts=verts, vals=vals, faces=faces, edges=edges)
+    return dict(name=name, verts=verts, vals=vals, zvals=zvals, faces=faces, edges=edges)
 
 cube = [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
 dode = list(cube)
@@ -212,6 +225,49 @@ objs = [make_obj("cube", cube, 40), make_obj("icosa", ico, 28),
 for o in objs:
     print(f"{o['name']}: {len(o['verts'])} vertices, {len(o['edges'])} edges, "
           f"{len(o['faces'])} faces, values {o['vals']}", file=sys.stderr)
+
+# --- zoom boxes: the area each zoom can draw in, from a worst-case bound
+# Screen offset from the centre = (t * rr) >> 8 (signed, floored), t the
+# rotated coordinate (at most the vertex's distance R from the centre),
+# rr = recip8[z - 16] for its depth z (nearer = negative z). Every integer
+# (t, z) with t*t + z*z <= (R+1)^2 is tried, for the largest R of any
+# object at that zoom, and 1 pixel is added for rounding.
+def zoom_box(R):
+    Ri = int(math.ceil(R)) + 1
+    assert -Ri - 16 >= -128, "zoom too big: depth index leaves 8 bits"   # recip8 index z - 16
+    e = 0
+    for z in range(-Ri, Ri + 1):
+        rr = r8[(z - 16) + 128]
+        for t in range(0, Ri + 1):
+            if t * t + z * z <= Ri * Ri:
+                e = max(e, (t * rr) // 256 + 1)
+    return e + 1
+
+zboxes = []
+for zi, z in enumerate(ZOOMS):
+    R = max(math.sqrt(sum(c * c for c in v)) for o in objs
+            for v in [tuple(o["zvals"][zi][o["vals"].index(c)] for c in vv) for vv in o["verts"]])
+    e = zoom_box(R)
+    top, bot = 96 - e, 96 + e
+    c0, c1 = (128 - e) // 8, (128 + e) // 8
+    w = c1 - c0 + 1
+    while w % 7:                      # whole 7-byte pushes: no spill
+        if w % 2:
+            c1 += 1
+        else:
+            c0 -= 1
+        w = c1 - c0 + 1
+    assert top - 1 >= 26 and bot + 1 <= 166 and c0 >= 1 and c1 <= 30, (z, e)
+    assert w // 7 in (2, 3), "boxclr has loops for 2 and 3 pushes a row"
+    zboxes.append((top, bot, c0, w // 7))
+    print(f"zoom {z}: R {R:.1f}, bound {e} px, rows {top}-{bot}, bytes {c0}-{c1} "
+          f"(x {c0*8}-{c1*8+7})", file=sys.stderr)
+
+emit("NZOOM\tequ\t%d" % len(ZOOMS))
+emit("; zoom boxes: top row, bottom row, first byte column, 7-byte pushes a row")
+emit("zbox")
+for b in zboxes:
+    emit("\tfcb\t%d,%d,%d,%d" % b)
 
 def off(m, v):
     return m * 16 + v * 2 - 72      # U = ptab + 72
@@ -232,7 +288,7 @@ for o in objs:
     emit(f"\tfcb\t{len(o['vals'])},{len(o['faces'])},{len(o['verts'])},{len(o['edges'])}")
     emit(f"\tfcc\t/{n.upper():<7}/")
     emit("\tfcb\t0")
-    fcb_rows(f"ov_{n}", o["vals"])
+    fcb_rows(f"ov_{n}", [c for zv in o["zvals"] for c in zv])   # one table per zoom
     # compiled vertex code: U = ptab+72, X = recip8+128, Y -> scr[] (sx,sy)
     emit(f"ox_{n}")
     for (x, y, z) in o["verts"]:

@@ -182,7 +182,7 @@ class Demo:
         self.run_to(self.S['scankeys'])
         self.jump(addr)
 
-    def mode(self, m, o=None, e=0, h=1, nbuf=None, frate=None):
+    def mode(self, m, o=None, e=0, h=1, nbuf=None, frate=None, zoom=0):
         """Start mode m (0-3) as the menu would, with objects settings."""
         S, r = self.S, self.r
         self.run_to(S['scankeys'])
@@ -190,6 +190,7 @@ class Demo:
         put(S['mode'], m)
         if o is not None:
             put(S['objn'], o); put(S['erase'], 255 if e else 0); put(S['hidden'], 1 if h else 0)
+            put(S['zoom'], zoom)
         put(S['bench'], 0)
         if nbuf is not None:
             put(S['nbuf'], nbuf)
@@ -245,14 +246,16 @@ class Demo:
         return round(n * 59.92 / ((t - t0) & 0xFFFF) * 10) / 10
 
     def lines(self):
-        """The line test: fields for 64 passes of each set."""
+        """The line test, run to the end: fields for 64 passes of each set."""
         S = self.S
         self.ticks(20)
         for i in range(10):
             self.wb(S['res'] + i, 0)
+        self.wb(S['m1done'], 0)
         self.mode(1)
-        while self.w(S['res'] + 8) == 0:
+        while self.rd(S['m1done']) == 0:     # sets and the 256 clears done
             self.ticks(30)
+        self.ticks(5)                        # results drawn
         return [self.w(S['res'] + i) for i in (0, 2, 4, 6, 8)]
 
     def fb(self):

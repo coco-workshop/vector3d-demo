@@ -7,6 +7,12 @@
 #   run.py check [6809|6309|both]   same pixels as refs.json?
 #   run.py bench [6809|6309|both]   line test, T, P and frame rates (JSON)
 #   run.py pics                     the pictures in docs/images
+#   run.py corners [6809|6309|both] [depth]
+#                                   grid mode, every pose: corner overshoots
+#                                   and gaps where lines meet
+#   run.py rates [6809|6309|both] [depth]
+#                                   fixed rates with text at the slowest and
+#                                   random poses of a grid run (its JSON here)
 #   run.py grid [6809|6309|both] [depth]
 #                                   grid mode: every pose, timed, and the
 #                                   pictures with the pose tables on and off
@@ -45,19 +51,20 @@ def bench(cpu):
     try:
         R['lines'] = d.lines()
         R['objects'] = []
-        for o, name in enumerate(('cube', 'icosahedron', 'dodecahedron')):
-            for e, h in ((0, 1), (0, 0), (1, 1)):
-                d.mode(2, o, e, h, nbuf=3)
-                d.wb(S['spin'], 255)
-                t = d.timing()
-                f3 = d.fps()
-                p = d.profile() if (e, h) == (0, 1) else None
-                d.mode(2, o, e, h, nbuf=2)
-                d.wb(S['spin'], 255)
-                f2 = d.fps()
-                R['objects'].append({'object': name, 'erase': 'band' if e else 'full',
-                                     'lines': 'hidden removed' if h else 'wireframe',
-                                     'cycles': t, 'fps3': f3, 'fps2': f2, 'profile': p})
+        for zoom in range(3):
+            for o, name in enumerate(('cube', 'icosahedron', 'dodecahedron')):
+                for e, h in ((0, 1), (0, 0), (1, 1)):
+                    d.mode(2, o, e, h, nbuf=3, zoom=zoom)
+                    d.wb(S['spin'], 255)
+                    t = d.timing()
+                    f3 = d.fps()
+                    p = d.profile() if (e, h) == (0, 1) else None
+                    d.mode(2, o, e, h, nbuf=2, zoom=zoom)
+                    d.wb(S['spin'], 255)
+                    f2 = d.fps()
+                    R['objects'].append({'zoom': zoom + 1, 'object': name, 'erase': 'band' if e else 'full',
+                                         'lines': 'hidden removed' if h else 'wireframe',
+                                         'cycles': t, 'fps3': f3, 'fps2': f2, 'profile': p})
         R['maze'] = []
         for (x, z, y), name in ((Demo.VIEWS[0], 'start'), (Demo.VIEW2, 'cell (7,4)')):
             d.mode(3, nbuf=3)
@@ -112,6 +119,113 @@ def grid(cpu, out, depth=7):
     return rows
 
 
+def corner_faults(fb):
+    """Where lines meet the maze's vertical corner lines (runs of 6 or
+    more lit pixels in one column), look at the rows away from the run's
+    ends (3 rows at each end are skipped, where wall lines legitimately
+    meet it from both sides). There only lines seen through the opening
+    should touch it, and from one side. Overshoot: lit pixels on both
+    sides of the corner line in the same row (+-1). Gap: a line that
+    stops one pixel short (nothing next to the corner, then two lit
+    pixels in the same row); steep lines leaving a corner are not
+    counted. A heuristic: it can miss faults and can flag lines that
+    meet correctly, so flagged poses are looked at before calling them
+    faults."""
+    W, H = 256, 192
+    on = lambda x, y: 0 <= x < W and 8 <= y < 184 and fb[y * 32 + x // 8] & (0x80 >> (x % 8))
+    over = gap = 0
+    where = []
+    for v in range(W):
+        y = 8
+        while y < 184:
+            if not on(v, y):
+                y += 1
+                continue
+            y0 = y
+            while y < 184 and on(v, y):
+                y += 1
+            y1 = y - 1
+            if y1 - y0 < 5:
+                continue
+            for r in range(y0 + 3, y1 - 2):
+                if on(v - 1, r) or on(v + 1, r):
+                    if (on(v - 1, r - 1) and on(v - 1, r + 1)) or (on(v + 1, r - 1) and on(v + 1, r + 1)):
+                        continue        # another vertical line next to it
+                L = any(on(v - 1, r + k) for k in (-1, 0, 1))
+                R = any(on(v + 1, r + k) for k in (-1, 0, 1))
+                if L and R:
+                    over += 1
+                    where.append(('over', v, r))
+                for s in (-1, 1):
+                    if not any(on(v + s, r + k) for k in (-1, 0, 1)) and on(v + 2 * s, r) \
+                            and on(v + 3 * s, r) \
+                            and not any(on(v + 2 * s, r + k) for k in (-2, 2)):
+                        gap += 1
+                        where.append(('gap', v, r))
+    return over, gap, where
+
+
+def corners(cpu, depth, out):
+    """Grid mode, every pose: count corner overshoots and gaps."""
+    d = Demo(BUILD, DSK, cpu)
+    S = d.S
+    rows = []
+    try:
+        d.wb(S['gmode'], 255)
+        d.wb(S['maxd'], depth)
+        d.mode(3, nbuf=3)
+        poses = d.grid_poses()
+        for n, (x, z, y) in enumerate(poses):
+            d.set_pose(x, z, y)
+            d.settle()
+            fb = d.fb()
+            o, g, w = corner_faults(fb)
+            rows.append({'x': x, 'z': z, 'yaw': y, 'over': o, 'gap': g, 'where': w})
+            if n % 500 == 0:
+                print('%s: %d/%d' % (cpu, n, len(poses)), file=sys.stderr, flush=True)
+    finally:
+        d.close()
+    json.dump(rows, open(out, 'w'))
+    print('%s depth %d: %d poses; overshoots %d in %d poses; gaps %d in %d poses'
+          % (cpu, depth, len(rows), sum(r['over'] for r in rows), sum(1 for r in rows if r['over']),
+             sum(r['gap'] for r in rows), sum(1 for r in rows if r['gap'])))
+    return rows
+
+
+def rates(cpu, sweep, out, depth=4, n=30):
+    """Fixed frame rates with the text drawn, as the program runs: frames
+    late over 240 fields at the n slowest poses of a grid sweep (its JSON)
+    and n random ones, at each rate fast enough to be worth trying."""
+    import random
+    rows = json.load(open(sweep))
+    slow = sorted(rows, key=lambda r: -r['cycles'])[:n]
+    rnd = random.Random(1).sample(rows, n)
+    want = {'6809': (4, 3), '6309': (3, 2)}[cpu]      # 15/20 fps, 20/30 fps
+    names = {2: 30, 3: 20, 4: 15}
+    d = Demo(BUILD, DSK, cpu)
+    S = d.S
+    res = []
+    try:
+        d.wb(S['gmode'], 255)
+        d.wb(S['maxd'], depth)
+        for fr in want:
+            d.mode(3, nbuf=3, frate=fr)
+            for label, poses in (('slowest', slow), ('random', rnd)):
+                frames = late = 0
+                for r in poses:
+                    d.set_pose(r['x'], r['z'], r['yaw'])
+                    d.settle()
+                    d.fps()
+                    frames += d.last_frames
+                    late += d.last_late
+                res.append({'fps': names[fr], 'poses': label, 'frames': frames, 'late': late})
+                print('%s depth %d, %d fps, %d %s poses: %d of %d frames late'
+                      % (cpu, depth, names[fr], n, label, late, frames), flush=True)
+    finally:
+        d.close()
+    json.dump(res, open(out, 'w'))
+
+
 def pics():
     out = os.path.join(ROOT, 'docs', 'images')
     for cpu in ('6809', '6309'):
@@ -127,9 +241,9 @@ def pics():
             png(d.fb(), os.path.join(out, 'lines.png' if cpu == '6809' else 'lines-6309.png'))
             if cpu == '6809':
                 continue
-            for name, o, h, a, b in (('cube', 0, 1, 32, 40), ('dodeca', 2, 1, 90, 200),
-                                     ('dodeca-wire', 2, 0, 90, 200)):
-                d.mode(2, o, 0, h, nbuf=3)
+            for name, o, h, a, b, z in (('cube', 0, 1, 32, 40, 0), ('dodeca', 2, 1, 90, 200, 0),
+                                        ('dodeca-wire', 2, 0, 90, 200, 0), ('zoom3', 0, 1, 32, 40, 2)):
+                d.mode(2, o, 0, h, nbuf=3, zoom=z)
                 d.pose(a, b)
                 d.ticks(20)
                 d.timing()
@@ -147,7 +261,7 @@ def pics():
             d.profile()
             d.ticks(300)
             png(d.fb(), os.path.join(out, 'profile.png'))
-            d.wb(S['helpfor'], 2)               # the objects' help page (K)
+            d.wb(S['helpfor'], 2)               # the objects' help page (H)
             d.mode(4)
             png(d.fb(), os.path.join(out, 'help.png'))
             d.wb(S['gmode'], 255)               # grid mode, depth 4, 20 fps
@@ -174,6 +288,14 @@ if __name__ == '__main__':
         print(json.dumps([bench(c) for c in cpus(arg)], indent=1))
     elif what == 'pics':
         pics()
+    elif what == 'corners':
+        depth = int(sys.argv[3]) if len(sys.argv) > 3 else 7
+        for c in cpus(sys.argv[2] if len(sys.argv) > 2 else '6809'):
+            corners(c, depth, 'corners-%s-d%d.json' % (c, depth))
+    elif what == 'rates':
+        depth = int(sys.argv[3]) if len(sys.argv) > 3 else 4
+        for c in cpus(sys.argv[2] if len(sys.argv) > 2 else '6809'):
+            rates(c, 'grid-%s-d%d.json' % (c, depth), 'rates-%s-d%d.json' % (c, depth), depth)
     elif what == 'grid':
         depth = int(sys.argv[3]) if len(sys.argv) > 3 else 7
         for c in cpus(arg):

@@ -14,7 +14,8 @@
 BUF	equ	$6000		; back buffer window
 BUFEND	equ	BUF+6144
 BLKA	equ	$30		; physical block of buffer 0 (1 and 2 follow)
-ZNEAR	equ	752		; maze wall near plane (47 units, 12.4 fixed)
+ZNEAR	equ	760		; maze wall near plane (47.5 units, 12.4 fixed): the
+				; nearest walls reach rows 10-182, inside the fence
 ZPORT	equ	32		; maze portal near plane (2 units)
 MAXD	equ	7		; maze portal recursion depth at start (key V)
 
@@ -152,6 +153,13 @@ m1done	rmb	1		; the line test has results to show again
 clrt	rmb	2		; line test: ticks for 256 clears
 gu	rmb	1		; table building
 gv	rmb	1
+zoom	rmb	1		; objects: zoom level 0-2 (key Z)
+bxtop	rmb	1		; objects: this zoom's box (from zbox)
+bxbot	rmb	1
+bxc0	rmb	1		; first byte column
+bxk	rmb	1		; 7-byte pushes a row (2 or 3)
+bxend	rmb	2		; BUF + first column + width: a row's end
+bcnt	rmb	1
 DPEND	equ	*
 
 ; ---------------------------------------------------------------- code
@@ -548,6 +556,16 @@ p32	lda	#7
 	bsr	fmt32
 	puls	x
 	jmp	prt
+; print mr (32 bit unsigned) without padding
+p32l	lda	#7
+	pshs	x
+	bsr	fmt32
+	puls	x
+@s	lda	,y
+	cmpa	#' '
+	lbne	prt
+	leay	1,y
+	bra	@s
 ; format mr (32 bit unsigned) right aligned in A characters (at most 7);
 ; returns Y pointing at the text (in numbuf, ends with a zero byte)
 fmt32	sta	<dig
@@ -573,37 +591,39 @@ fmt32	sta	<dig
 numbuf	rmb	7
 	fcb	0
 
-; timing line on text row 2
-t_tim	fcc	/T TIMING /
+;;; on-screen status, NAME:VALUE pairs split by ", "
+; objects row 21: "T:24617", or the P result
+t_sep	fcc	/, /
 	fcb	0
-t_cpf	fcc	/ CYC.FRAME/
+t_tl	fcc	/T:/
 	fcb	0
-t_run	fcc	/T TIMING RUN.../
+t_run	fcc	/RUNNING/
 	fcb	0
 timeline
-	ldx	#BUF+2*256
-	tst	<bench
-	beq	@a
-	ldy	#t_run
-	jmp	prt
-@a	tst	<pdone
+	ldx	#BUF+21*256
+	tst	<pdone
 	lbne	profline
-	ldy	#t_tim
+	ldy	#t_tl
 	jsr	prt
+	ldy	#t_run
+	tst	<bench
+	lbne	prt
 	ldd	<fcyc
 	std	<mr
 	ldd	<fcyc+2
 	std	<mr+2
-	jsr	p32
-	ldy	#t_cpf
-	jmp	prt
+	jmp	p32l
 
-; maze bottom row: timing result and keys
-t_mt	fcc	/T/
+; maze row 23: "T:94737, VIEW:7, GRID, H:HELP", or the P result
+t_mt	fcc	/T:/
 	fcb	0
-t_mk	fcc	/ CYC V/
+t_mk	fcc	/, VIEW:/
 	fcb	0
-t_mk2	fcc	/ H HELP BREAK MENU/
+t_mg	fcc	/, GRID/
+	fcb	0
+t_ms	fcc	/, SMOOTH/
+	fcb	0
+t_mk2	fcc	/, H:HELP/
 	fcb	0
 mzline	ldx	#BUF+23*256
 	tst	<pdone
@@ -614,16 +634,17 @@ mzline	ldx	#BUF+23*256
 	std	<mr
 	ldd	<fcyc+2
 	std	<mr+2
-	lda	#6
-	pshs	x
-	jsr	fmt32
-	puls	x
-	jsr	prt
-	ldy	#t_mk		; " CYC V7 H HELP BREAK MENU": V = view depth
+	jsr	p32l
+	ldy	#t_mk		; V = view depth
 	jsr	prt
 	lda	<maxd
 	adda	#'0'
 	jsr	pchr
+	ldy	#t_ms
+	tst	<gmode
+	beq	@s
+	ldy	#t_mg
+@s	jsr	prt
 	ldy	#t_mk2
 	jmp	prt
 
@@ -641,12 +662,12 @@ pres	rmb	16
 pclr	rmb	4
 plin	rmb	4
 prst	rmb	4
-psav	fcb	0,0		; first bytes of clearband and line
-t_pc	fcc	/ C/
+psav	fcb	0,0,0	; first bytes of clearband, line and boxclr
+t_pc	fcc	/,C:/
 	fcb	0
-t_pl	fcc	/ L/
+t_pl	fcc	/,L:/
 	fcb	0
-t_pr	fcc	/ R/
+t_pr	fcc	/,R:/
 	fcb	0
 
 startprof
@@ -668,8 +689,11 @@ pphase	jsr	unpatch
 	beq	@a
 	lda	clearband
 	sta	psav
+	lda	boxclr
+	sta	psav+2
 	lda	#$39		; RTS
 	sta	clearband
+	sta	boxclr
 	lda	<prof
 	deca
 @a	bita	#2
@@ -697,7 +721,11 @@ unpatch	lda	psav
 	beq	@b
 	sta	line
 	clr	psav+1
-@b	rts
+@b	lda	psav+2
+	beq	@c
+	sta	boxclr
+	clr	psav+2
+@c	rts
 
 ; end of a 64-frame run during a profile; D = ticks it took
 profrun	addd	<pacc
@@ -768,13 +796,14 @@ sub32	ldd	2,x
 	std	2,u
 	rts
 
-; "T nnnnn C nnnnn L nnnnn R nnnnn": pass 1 and the three stages, made
+; "T:94737,C:8867,L:12951,R:45968": pass 1 and the three stages, made
 ; into text once when the profile ends, so redrawing it costs no more
-; than the T line
-profstr	rmb	32
+; than the T line. No spaces after the commas, to fit 32 columns; cut
+; at 32 characters in case all four numbers are long.
+profstr	rmb	48
 pmk	ldu	#profstr
-	lda	#'T'
-	sta	,u+
+	ldd	#'T*256+':
+	std	,u++
 	ldy	#pres
 	bsr	@n
 	ldy	#t_pc
@@ -790,15 +819,21 @@ pmk	ldu	#profstr
 	ldy	#prst
 	bsr	@n
 	clr	,u
+	clr	profstr+32
 	rts
 @n	ldd	,y
 	std	<mr
 	ldd	2,y
 	std	<mr+2
-	lda	#6
+	lda	#7
 	pshs	u
 	jsr	fmt32
 	puls	u
+@t	lda	,y		; no padding
+	cmpa	#' '
+	bne	@s
+	leay	1,y
+	bra	@t
 @s	lda	,y+
 	beq	@x
 	sta	,u+
@@ -809,14 +844,128 @@ profline
 	ldy	#profstr
 	jmp	prt
 
-; clear the objects mode's text rows (0-23 and 176-191)
+; clear the objects mode's text rows (0-23 and 168-191)
 cleartext
 	clra
 	ldb	#23
 	jsr	clearband
-	lda	#176
+	lda	#168
 	ldb	#191
 	jmp	clearband
+
+; Clear rows A-B (A = $FF: nothing) of the objects' box, which is a whole
+; number of 7-byte pushes wide, so nothing outside it is touched. U goes
+; from the end of the bottom row's part upwards, a row at a time.
+boxclr	cmpa	#$FF
+	beq	@x
+	pshs	b
+	nega
+	adda	,s		; rows = B - A + 1
+	inca
+	sta	<bcnt
+	puls	b
+	lda	#32
+	mul
+	addd	<bxend
+	tfr	d,u
+	clra
+	clrb
+	tfr	d,x
+	tfr	d,y
+	lda	<bxk
+	cmpa	#3
+	beq	@k3a
+	clra
+@k2	pshu	a,b,dp,x,y	; 14 bytes a row
+	pshu	a,b,dp,x,y
+	leau	-18,u
+	dec	<bcnt
+	bne	@k2
+	rts
+@k3a	clra
+@k3	pshu	a,b,dp,x,y	; 21 bytes a row
+	pshu	a,b,dp,x,y
+	pshu	a,b,dp,x,y
+	leau	-11,u
+	dec	<bcnt
+	bne	@k3
+@x	rts
+
+; set up the box for this zoom, and fence it with dots in all three
+; buffers: dotted rows just above and below it, and a dot every 4 rows
+; one pixel outside its sides. Nothing draws or clears there afterwards.
+zsetup	ldx	#zbox
+	ldb	<zoom
+	lslb
+	lslb
+	abx
+	ldd	,x
+	std	<bxtop
+	ldd	2,x
+	std	<bxc0
+	lda	<bxk		; width = 7k
+	ldb	#7
+	mul
+	addb	<bxc0
+	addd	#BUF
+	std	<bxend
+	lda	#BLKA
+@b	sta	$FFA3
+	pshs	a
+	lda	<bxtop
+	deca
+	bsr	@h
+	lda	<bxbot
+	inca
+	bsr	@h
+	lda	<bxtop		; sides, rows top-1 .. bottom+1
+	deca
+@s	pshs	a
+	bsr	@ra
+	ldb	<bxc0
+	decb
+	abx
+	lda	#$02		; second pixel left of the box
+	sta	,x
+	ldb	<bxk
+	lda	#7
+	mul
+	incb
+	abx
+	lda	#$40		; second pixel right of it
+	sta	,x
+	puls	a
+	adda	#4
+	cmpa	<bxbot
+	bls	@s
+	puls	a
+	inca
+	cmpa	#BLKA+3
+	bne	@b
+	rts
+; row A address -> X
+@ra	ldb	#32
+	mul
+	addd	#BUF
+	tfr	d,x
+	rts
+; dotted row A across the box, corners included
+@h	bsr	@ra
+	ldb	<bxc0
+	decb
+	abx
+	lda	#$02
+	sta	,x+
+	lda	<bxk
+	ldb	#7
+	mul
+	lda	#$88
+@l	sta	,x+
+	decb
+	bne	@l
+	lda	#$40
+	sta	,x
+	rts
 
 ; key D: switch between 2 and 3 buffers (Z clear = switched; the mode
 ; then starts again, which clears all three buffers)
@@ -853,6 +1002,37 @@ clearall
 	tfr	d,x
 	tfr	d,y
 	jmp	clr_full
+
+; The fence: dotted lines on rows A and B in all three buffers, just
+; outside the rows a mode clears and draws in. Drawn once when the mode
+; starts (enterdb has cleared the buffers); the 3D clear stops a row
+; short of it, because a band clear can zero up to 6 bytes of the row
+; before its band. Only a text clear reaches a fence row, so the text
+; code puts that row back with dotrow when it redraws the text.
+fence	pshs	b,a
+	lda	#BLKA
+@b	sta	$FFA3
+	pshs	a
+	ldb	1,s
+	bsr	dotrow
+	ldb	2,s
+	bsr	dotrow
+	puls	a
+	inca
+	cmpa	#BLKA+3
+	bne	@b
+	leas	2,s
+	rts
+; dotted row B in the buffer mapped at slot 3
+dotrow	lda	#32
+	mul
+	addd	#BUF
+	tfr	d,x
+	ldd	#$8820		; a dot every 4 pixels, 32 bytes
+@l	sta	,x+
+	decb
+	bne	@l
+	rts
 
 ; general band clear (any row count): A = top, B = bottom
 clearband
@@ -941,6 +1121,23 @@ pnum	ldy	#pow10
 	blo	@d
 	rts
 
+; D = value * 10, printed as "n.n" without padding (status lines)
+pdec1l	std	<mr+2
+	clr	<mr
+	clr	<mr+1
+	ldd	#10
+	std	<md
+	jsr	udiv
+	pshs	b
+	clr	<mr		; quotient (16 bit) is in mr+2
+	clr	<mr+1
+	jsr	p32l
+	lda	#'.'
+	jsr	pchr
+	puls	a
+	adda	#'0'
+	jmp	pchr
+
 ; D = value * 10, printed as "nnnn.n"
 pdec1	std	<mr+2
 	clr	<mr
@@ -957,49 +1154,57 @@ pdec1	std	<mr+2
 	adda	#'0'
 	jmp	pchr
 
-; status line: mode name, CPU, FPS on text row 0
+; status row 0: "BUF:3, FPS:58.1" at X (after any "OBJ:CUBE, ")
 cpun	fcc	/6809/
 	fcb	0
 cpuh	fcc	/6309/
 	fcb	0
-fpst	fcc	/ FPS/
+t_bufl	fcc	/BUF:/
 	fcb	0
-status	ldx	#BUF
+fpst	fcc	/, FPS:/
+	fcb	0
+status	ldy	#t_bufl
+	jsr	prt
+	lda	<nbuf
+	adda	#'0'
+	jsr	pchr
+	ldy	#fpst
+	jsr	prt
+	ldd	<fps10
+	jmp	pdec1l
+
+; "CPU:6809" at X
+t_cpul	fcc	/CPU:/
+	fcb	0
+pcpu	ldy	#t_cpul
 	jsr	prt
 	ldy	#cpun
 	tst	<cpu
 	beq	@a
 	ldy	#cpuh
-@a	jsr	prt
-	ldy	#fpst
+@a	jmp	prt
+
+; "RATE:FREE" or "RATE:30" at X
+t_rate	fcc	/RATE:/
+	fcb	0
+t_fr	fcc	/FREE/		; 5 bytes each
+	fcb	0
+	fcc	/60/
+	fcb	0,0,0
+	fcc	/30/
+	fcb	0,0,0
+	fcc	/20/
+	fcb	0,0,0
+	fcc	/15/
+	fcb	0,0,0
+prate	ldy	#t_rate
 	jsr	prt
-	ldd	<fps10
-	jsr	pdec1
-	lda	#' '
-	jsr	pchr
-	lda	<nbuf
-	adda	#'0'
-	jsr	pchr
-	ldy	#t_buf
-	jsr	prt
+	ldy	#t_fr
 	lda	<frate
-	beq	@x
-	ldy	#t_fr-5
-@r	leay	5,y
-	deca
-	bne	@r
+	ldb	#5
+	mul
+	leay	d,y
 	jmp	prt
-@x	rts
-t_buf	fcc	/BUF/
-	fcb	0
-t_fr	fcc	/ F60/		; fixed rates as shown (5 bytes each)
-	fcb	0
-	fcc	/ F30/
-	fcb	0
-	fcc	/ F20/
-	fcb	0
-	fcc	/ F15/
-	fcb	0
 
 ; ---------------------------------------------------------------- maths
 ; signed 8x8: A * B -> D
@@ -1339,10 +1544,10 @@ stc309	pshs	b
 	lsrb
 	jmp	,u
 
-; full-height vertical line at x = B (rows 0..191)
-vfull	lda	#175
+; full-height corner line at x = B: rows 10-182, the maze's 3D area
+vfull	lda	#172		; rows 10-182: the maze's 3D area inside the fence
 	sta	<ldyv
-	lda	#8
+	lda	#10
 	jmp	vert
 
 	include	"modes.asm"
@@ -1360,7 +1565,7 @@ HELPLD	equ	$6000
 HELPRUN	equ	$B800
 	org	HELPLD
 ; help pages (H or ENTER in each demo): row, text, 0 ... $FF
-; generated from /tmp/help.py text, 32 characters a row at most
+; 32 characters a row at most; row 23 is the footer
 hp1
 	fcb	0
 	fcc	"LINE TEST - KEYS"
@@ -1425,36 +1630,39 @@ hp2
 	fcc	"       ONLY THE ROWS LAST DRAWN"
 	fcb	0
 	fcb	10
-	fcc	"D      3 OR 2 BUFFERS"
+	fcc	"Z      ZOOM: 3 SIZES"
 	fcb	0
 	fcb	11
-	fcc	"F      FRAME RATE: FREE, 60, 30,"
+	fcc	"D      3 OR 2 BUFFERS"
 	fcb	0
 	fcb	12
-	fcc	"       20 OR 15 FRAMES A SECOND"
+	fcc	"F      FRAME RATE: FREE, 60, 30,"
 	fcb	0
 	fcb	13
-	fcc	"T      TIME 64 FRAMES: CYCLES"
+	fcc	"       20 OR 15 FRAMES A SECOND"
 	fcb	0
 	fcb	14
-	fcc	"       PER FRAME ON LINE 3"
+	fcc	"T      TIME 64 FRAMES: CYCLES"
 	fcb	0
 	fcb	15
-	fcc	"P      TIME EACH STAGE: CLEAR,"
+	fcc	"       PER FRAME, ABOVE THE KEYS"
 	fcb	0
 	fcb	16
-	fcc	"       LINES, REST (4 X 256)"
+	fcc	"P      TIME EACH STAGE: CLEAR,"
 	fcb	0
 	fcb	17
-	fcc	"B      RASTER BARS IN THE BORDER"
+	fcc	"       LINES, REST (4 X 256)"
 	fcb	0
 	fcb	18
-	fcc	"C      LINE COLOUR"
+	fcc	"B      RASTER BARS IN THE BORDER"
 	fcb	0
 	fcb	19
-	fcc	"1 2 3  ANOTHER DEMO"
+	fcc	"C      LINE COLOUR"
 	fcb	0
 	fcb	20
+	fcc	"1 2 3  ANOTHER DEMO"
+	fcb	0
+	fcb	21
 	fcc	"BREAK  MAIN MENU"
 	fcb	0
 	fcb	23

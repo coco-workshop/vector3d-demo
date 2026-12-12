@@ -48,9 +48,9 @@ enterdb
 ; =========================================================== menu
 t_ti	fcc	/VECTOR3D-DEMO /
 	fcb	0
-t_cp	fcc	/CPU  /
+t_cp	fcc	/CPU:/
 	fcb	0
-t_nat	fcc	/ NATIVE MODE/
+t_nat	fcc	/, NATIVE MODE/
 	fcb	0
 t_o1	fcc	/1   LINE TEST/
 	fcb	0
@@ -126,7 +126,7 @@ m0	jsr	enterdb
 ; =========================================================== mode 1
 ; Line benchmark. Single buffer (buffer 0 shown and drawn).
 REP	equ	64		; passes per line set
-t_m1	fcc	/LINE TEST  /
+t_m1	fcc	/LINE TEST, /
 	fcb	0
 t_m1h	fcc	/SET      TICKS  CYC.PX/
 	fcb	0
@@ -138,9 +138,9 @@ t_m1n	fcc	/64 PASSES X 32 LINES PER SET/
 	fcb	0
 t_m1n2	fcc	/CYC.PX INCLUDES PER-LINE SETUP/
 	fcb	0
-t_keys	fcc	/SPACE RUN AGAIN  H HELP/
+t_keys	fcc	/SPACE:RUN AGAIN, H:HELP/
 	fcb	0
-t_m1k	fcc	/BREAK MENU/
+t_m1k	fcc	/BREAK:MENU/
 	fcb	0
 
 m1	jsr	enterdb
@@ -205,13 +205,9 @@ m1res
 ; results: name, ticks, cycles per pixel*10 = ticks*4667/pixels
 	jsr	clearall
 	TXT	0,0
-	ldy	#t_m1
+	ldy	#t_m1		; "LINE TEST, CPU:6809"
 	jsr	prt
-	ldy	#cpun
-	tst	<cpu
-	beq	@c2
-	ldy	#cpuh
-@c2	jsr	prt
+	jsr	pcpu
 	TXT	0,2
 	ldy	#t_m1h
 	jsr	prt
@@ -285,39 +281,44 @@ m1res
 	bra	@wait
 
 ; =========================================================== mode 2
-t_m2a	fcc	/ERASE /
+t_obj	fcc	/OBJ:/
 	fcb	0
-t_full	fcc	/FULL /
+t_m2a	fcc	/ERASE:/
 	fcb	0
-t_band	fcc	/BAND /
+t_full	fcc	/FULL/
 	fcb	0
-t_hid	fcc	/ WIRE /
+t_band	fcc	/BAND/
 	fcb	0
-t_on	fcc	/ON /
+t_hid	fcc	/, WIRE:/
+	fcb	0
+t_on	fcc	/ON/
 	fcb	0
 t_off	fcc	/OFF/
 	fcb	0
-t_spn	fcc	/ SPIN /
+t_spn	fcc	/, SPIN:/
 	fcb	0
 t_auto	fcc	/AUTO/
 	fcb	0
-t_hand	fcc	/HAND/
+t_hand	fcc	/MAN/
 	fcb	0
-t_m2k	fcc	/ARROWS TURN  A SPIN  D BUFFERS/
+t_zoom	fcc	/, ZOOM:/
 	fcb	0
-t_m2l	fcc	/SPC OBJ  H HELP  BREAK MENU/
+t_m2k	fcc	/ARROWS:TURN, A:SPIN, Z:ZOOM/
+	fcb	0
+t_m2l	fcc	/SPACE:OBJ, H:HELP, BREAK:MENU/
 	fcb	0
 
 m2	jsr	enterdb
+	jsr	zsetup		; this zoom's box, fenced in all three buffers
 	jsr	setobj
 @lp	jsr	beginframe
 	lda	#$09
 	jsr	bar
 	tst	<erase
 	bne	@band
-	lda	#24		; full: the whole 3D area, rows 24-175
-	ldb	#175
-	jsr	clearband
+	lda	<bxtop	; full: the whole box
+	ldb	<bxbot
+	jsr	boxclr
 	bra	@er
 @band	ldb	<back
 	lslb
@@ -325,7 +326,7 @@ m2	jsr	enterdb
 	abx
 	lda	,x
 	ldb	1,x
-	jsr	clearband
+	jsr	boxclr		; the rows drawn last time, inside the box
 @er	lda	#$24
 	jsr	bar
 	tst	<spin
@@ -362,7 +363,18 @@ m2	jsr	enterdb
 	lbeq	@nt
 	dec	<txtd
 	jsr	cleartext
-	ldy	<tmp2		; object name
+	ldx	#BUF
+	ldy	#t_obj		; "OBJ:CUBE, BUF:3, FPS:58.1"
+	jsr	prt
+	ldy	<tmp2		; object name, padded with spaces
+@n	lda	,y+
+	beq	@n2
+	cmpa	#' '
+	beq	@n2
+	jsr	pchr
+	bra	@n
+@n2	ldy	#t_sep
+	jsr	prt
 	jsr	status
 	TXT	0,1
 	ldy	#t_m2a
@@ -386,6 +398,16 @@ m2	jsr	enterdb
 	beq	@s1
 	ldy	#t_auto
 @s1	jsr	prt
+	TXT	0,2		; "CPU:6809, ZOOM:1, RATE:FREE"
+	jsr	pcpu
+	ldy	#t_zoom
+	jsr	prt
+	lda	<zoom
+	adda	#'1'
+	jsr	pchr
+	ldy	#t_sep
+	jsr	prt
+	jsr	prate
 	jsr	timeline
 	TXT	0,22
 	ldy	#t_m2k
@@ -423,7 +445,17 @@ m2	jsr	enterdb
 	sta	<hidden
 	lda	<nbuf
 	sta	<txtd
-@k3	jsr	keyT
+@k3	lda	<press+2
+	bita	#$08		; 'Z': zoom level; the mode starts again with
+	beq	@k7		; that zoom's box
+	lda	<zoom
+	inca
+	cmpa	#NZOOM
+	blo	@z
+	clra
+@z	sta	<zoom
+	jmp	m2
+@k7	jsr	keyT
 	beq	@k6
 	jsr	starttime
 @k6	jsr	keyP
@@ -506,6 +538,11 @@ setobj	ldx	#objtab
 	std	<ovals
 	ldd	2,x
 	std	<oxf
+	lda	<zoom		; this zoom's value table
+	ldb	8,x
+	mul
+	addd	<ovals
+	std	<ovals
 	ldd	4,x
 	std	<oedg
 	ldd	6,x
@@ -691,10 +728,6 @@ edges	ldy	<oedg
 @x	rts
 
 ; =========================================================== mode 3
-t_m3	fcc	/MAZE   /
-	fcb	0
-t_m3g	fcc	/GRID   /
-	fcb	0
 
 ; ---------------------------------------------------------- grid steps
 ; In grid mode the camera stands in a cell centre facing along an axis.
@@ -809,6 +842,9 @@ dirtab	fcb	1,0,1,0,1,1,0,1,0,1		; east  +x
 DIREND	equ	*
 
 m3	jsr	enterdb
+	lda	#8		; fence on rows 8 and 183
+	ldb	#183
+	jsr	fence
 	clr	<ganim
 	ldd	<pxf
 	bne	@g
@@ -822,8 +858,8 @@ m3	jsr	enterdb
 @lp	jsr	beginframe
 	lda	#$09
 	jsr	bar
-	lda	#8		; 3D view is rows 8-183
-	ldb	#183
+	lda	#10		; 3D view is rows 10-182 (the clear's spill lands
+	ldb	#182		; in row 9, not the fence on row 8)
 	jsr	clearband
 	lda	#$24
 	jsr	bar
@@ -851,11 +887,13 @@ m3	jsr	enterdb
 	lda	#184
 	ldb	#191
 	jsr	clearband
-	ldy	#t_m3
-	tst	<gmode
-	beq	@sm
-	ldy	#t_m3g
-@sm	jsr	status
+	ldb	#183		; that clear zeroed the end of this fence row
+	jsr	dotrow
+	ldx	#BUF		; "BUF:3, FPS:31.4, RATE:FREE"
+	jsr	status
+	ldy	#t_sep
+	jsr	prt
+	jsr	prate
 	jsr	mzline
 @nt	jsr	endframe
 	jsr	scankeys
@@ -1743,9 +1781,9 @@ pjs5	jsr	projx
 	ldx	<sxa
 	stx	<sxb
 	std	<sxa
-; new window = [max(wl, sxa-1), min(wr, sxb+1)]
+; new window = [max(wl, sxa), min(wr, sxb)]: exactly the opening, so
+; what is seen through it ends on the corner lines, not a pixel past them
 @s	ldd	<sxa
-	subd	#1
 	pshs	d
 	clra
 	ldb	<wl
@@ -1755,7 +1793,6 @@ pjs5	jsr	projx
 @l1	leas	2,s
 	std	<tmp
 	ldd	<sxb
-	addd	#1
 	pshs	d
 	clra
 	ldb	<wr

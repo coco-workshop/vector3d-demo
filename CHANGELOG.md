@@ -2,17 +2,32 @@
 
 All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
-## v0.8.0 - 2026-12-12
+## v1.0.0 - 2026-12-12
 
-- **Help on H or ENTER** in each demo, instead of K. Any key, BREAK included, goes back to the demo.
-- **Help pages list every key** that works in that demo, now including C (line colour), 1 2 3 (another demo) and BREAK (main menu).
+The first major version. v0.8.0 was never released; its changes are listed here too.
+
+**Rendering**
+
+- **Maze corners:** walls seen through an opening no longer stick out a pixel past the corner line. The window through an opening was widened by a pixel each side; it is now exactly the opening. Over every grid pose, overshoots went from 1,588 poses (depth 7) and 1,162 (depth 4) to none, on both CPUs.
+- **Faster maze start view, from the same fix:** openings hidden just behind a corner no longer lead the renderer into cells it then clips away (13 cells visited at the start view before, 8 now). Start view: 94,737 → 74,670 cycles a frame on a 6809, 67,669 → 55,069 on a 6309; 18.2 → 22.9 fps (6809, three buffers). Grid mode gains about 1% (median at depth 7 on a 6809: 48,535 → 47,602 cycles; worst 177,341 → 175,941).
+- **Zoom (key Z):** the objects at 1.0, 1.3 or 1.6 times the old size. A zoom is just another table of the object's coordinate values, so choosing one costs nothing per frame; the maths takes the same cycles at every zoom. 1.6 is the most the 8-bit depth index allows, and the build checks it.
+- **Box clear for the objects:** each zoom has a box worked out at build time from a worst-case bound, and only the box is cleared, instead of rows 24-175 across the screen. Clearing a cube frame on a 6809: 8,283 → 3,150 cycles at zoom 1. Cube, hidden lines removed: 24,734 → 19,600 cycles a frame (6809), 21,000 → 16,334 (6309). At zoom 3 the cube takes 27,067 on a 6809, still inside one field.
+- **The fence:** a dotted outline round the area each demo draws in, the objects' box (all four sides) and the maze's rows. It's drawn once per buffer when a mode starts; no frame draws or clears it. For that, the maze's near plane moved from 47 to 47.5 units (the nearest walls are one row shorter at each end) and its clear covers rows 10-182.
+
+**Screens and keys**
+
+- **Status in `NAME:VALUE` form:** `OBJ:CUBE, BUF:3, FPS:58.1` / `ERASE:FULL, WIRE:OFF, SPIN:MAN` / `CPU:6809, ZOOM:1, RATE:FREE` in the objects; `BUF:3, FPS:31.4, RATE:FREE` and `T:74670, VIEW:7, SMOOTH, H:HELP` in the maze; the key reminders likewise. The objects' T and P results moved to the row above the keys.
+- **Help on H or ENTER** in each demo, instead of K. Any key, BREAK included, goes back to the demo. The pages list every key that works in that demo, now including Z, C, 1 2 3 and BREAK.
+- **W** switches the objects between wireframe and hidden lines (was H). **Fix:** the wireframe could never be turned on: the setting starts at 1 and the key flipped all its bits, giving $FE, which still meant hidden lines removed. The test scripts set it to $FF and so hid the bug; they now set 1. Found by Daniel, pressing W on a test disk.
 - **Program file renamed** to `VECTOR3D.BIN`: load it with `LOADM"VECTOR3D"`. The release files are `release/VECTOR3D.BIN` and `release/vector3d.dsk`.
-- **W** switches the objects between wireframe and hidden lines (was H).
-- **Fix:** the wireframe could never be turned on. The setting starts at 1 and the key flipped all its bits, giving $FE, which still meant hidden lines removed. The test scripts set it to $FF and so hid the bug; they now set 1. Found on the real machine.
-- The objects' status line says `WIRE ON` / `WIRE OFF` instead of `HID ON` / `HID OFF`.
-- Each demo's screen says `H HELP`; the menu says `IN A DEMO, H OR ENTER SHOWS HELP`.
-- Tested in XRoar by setting key bits: H, ENTER, BREAK on the help page, W, and C (colours) in the menu, objects and maze. Not yet pressed by hand.
-- Timings identical to v0.7.0. Pictures re-taken.
+
+**Tests and docs**
+
+- **docs/DESIGN.md:** how the program is put together, with ten flow diagrams (start-up, modes, the frame and flip, the objects, the maze and its portal renderer, grid tables, keys, T and P), every routine, and the number formats.
+- `run.py corners` counts corner overshoots and gaps over every grid pose; `run.py rates` checks fixed frame rates with the text at the slowest and random grid poses.
+- **Fix:** the line-test pictures had been blank since v0.6.0: the scripts took the picture before the test's 256 screen clears had finished. They now wait for it to finish.
+- All results re-measured for v1.0.0 (see docs/TECHNICAL.md), all pictures re-taken, a new one of zoom 3.
+- Tested in XRoar only: in every frame tested, every fence dot is there and nothing is drawn outside the box or the maze's rows (1,536 object frames per zoom per CPU; 6,260 maze frames per CPU); band and full erase give the same pictures; Z, H, ENTER, W and C by setting their bits in the key table. Not yet run on real hardware.
 
 ## v0.7.0 - 2026-12-12
 

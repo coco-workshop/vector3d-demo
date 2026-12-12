@@ -30,9 +30,11 @@ export XROAR_ROMS=/path/to/roms
 | Command | What it does | Time here |
 |---|---|---|
 | `make check` | Draws 18 object frames and 6 maze views on each CPU and compares them byte for byte with [`refs.json`](../tools/xrtest/refs.json) | about 4 seconds |
-| `make bench` | The line test, then for each object and the maze: T timing, P profile, and frames per second with 3 and 2 buffers. Prints JSON | about 15 seconds |
+| `make bench` | The line test, then for each object at each zoom and the maze: T timing, P profile, and frames per second with 3 and 2 buffers. Prints JSON | about 1 minute |
 | `make pics` | Re-takes the pictures in `docs/images` (all but the raster bars) | about 5 seconds |
 | `run.py grid [cpu] [depth]` | Grid mode: every pose (2,830 in this map), timed with T, and drawn with the grid pose tables on and off, which must give the same picture. Writes `grid-<cpu>-d<depth>.json` and prints the median, worst and how many fit 2 and 3 fields | about 5 minutes per CPU and depth |
+| `run.py corners [cpu] [depth]` | Grid mode, every pose: counts lines that overshoot a corner line or stop one pixel short of it (see [TECHNICAL.md](TECHNICAL.md#corners-v100)). A heuristic: look at flagged poses before calling them faults. Writes `corners-<cpu>-d<depth>.json` | about 1 minute per CPU and depth |
+| `run.py rates [cpu] [depth]` | Fixed frame rates as the program runs them, text included: late frames over 240 fields at the 30 slowest and 30 random poses of a `grid` run's JSON (in the current folder), at 15 and 20 fps (6809) or 20 and 30 fps (6309) | about 5 minutes per CPU |
 
 `run.py check 6809` or `run.py bench 6309` runs one CPU.
 
@@ -44,7 +46,7 @@ If XRoar doesn't start the program, the run stops XRoar before giving up, so a f
 - **P profile:** likewise for the P key. Four passes of 256 frames: everything, no clearing, no line drawing, neither; about 117 cycles per field over 256 frames. See [TECHNICAL.md](TECHNICAL.md#per-stage-timing-key-p).
 - **Frames per second:** a breakpoint at the end of each frame counts the frames over 240 fields, after 90 fields to settle. With a fixed frame rate, the program's count of late frames is read over the same window.
 - **Grid poses:** after setting a pose, the scripts wait for three frame ends and then two fields, so the frame on show was drawn entirely after the change.
-- **Line test:** the program's own results, in fields for 64 passes.
+- **Line test:** the program's own results, in fields for 64 passes. The scripts wait for the line test to say it has finished (the 256 screen clears come after the line sets), so the picture shows the results. Before v1.0.0 they didn't, and the line-test pictures committed from v0.6.0 on were blank (the faster test harness of v0.6.0 took the picture too early).
 - **Pictures and pixel checks:** the buffer on show is read through MMU slot 3, so the pictures are exactly what was in memory.
 
 ## Where XRoar matches XRoar Online
