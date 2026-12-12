@@ -36,7 +36,7 @@ export XROAR_ROMS=/path/to/roms
 
 `run.py check 6809` or `run.py bench 6309` runs one CPU.
 
-If XRoar doesn't start the program, the run stops XRoar before giving up, so a failed start doesn't leave it running flat out and slowing the next run. Every run starts XRoar afresh, loads the program from `build/vector3d.dsk` with `LOADM"VECTOR"` (typed in by XRoar), and runs as fast as the emulator goes (`-no-ratelimit`). The program's own 60 Hz field counter keeps the time, so the results are in emulated time and don't depend on the PC.
+If XRoar doesn't start the program, the run stops XRoar before giving up, so a failed start doesn't leave it running flat out and slowing the next run. Every run starts XRoar afresh, loads the program from `build/vector3d.dsk` with `LOADM"VECTOR3D"` (typed in by XRoar), and runs as fast as the emulator goes (`-no-ratelimit`). The program's own 60 Hz field counter keeps the time, so the results are in emulated time and don't depend on the PC.
 
 ## How the measurements are made
 

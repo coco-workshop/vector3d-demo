@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # usage: mkdsk.py OUT.dsk FILE [FILE...]   (files are stored as ML binaries,
-# named after the file: VECTOR.BIN -> VECTOR BIN)
+# named after the file: VECTOR3D.BIN -> VECTOR3D BIN)
 import os
 import sys
 

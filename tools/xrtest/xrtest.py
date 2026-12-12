@@ -122,7 +122,7 @@ class Demo:
         if cpu == '6309':
             args += ['-machine-cpu', '6309']
         args += ['-rompath', ROMS, '-gdb', '-gdb-port', str(port), '-no-ratelimit',
-                 '-no-disk-write-back', '-load-fd0', dsk, '-type', 'LOADM"VECTOR"\r']
+                 '-no-disk-write-back', '-load-fd0', dsk, '-type', 'LOADM"VECTOR3D"\r']
         self.p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             self.r = RSP(port)

@@ -38,11 +38,11 @@ The frame rate can be left free or fixed at 60, 30, 20 or 15 frames a second (F)
    - **VCC:** insert it in the FD-502's drive 0.
    - **CoCoSDC:** copy it to the card, and type `DRIVE 0,"VECTOR3D.DSK"`.
    - **A real drive:** write it to a 35-track disk.
-3. Type `LOADM"VECTOR"`. It starts by itself, at the main menu.
+3. Type `LOADM"VECTOR3D"`. It starts by itself, at the main menu.
 
 So far it has been tried only in XRoar, on a 6809 and on a 6309. VCC, a CoCoSDC and real hardware haven't been tried yet.
 
-[release/VECTOR.BIN](release/VECTOR.BIN) is the same program on its own, for tools that load a binary directly.
+[release/VECTOR3D.BIN](release/VECTOR3D.BIN) is the same program on its own, for tools that load a binary directly.
 
 It doesn't go back to BASIC: press reset when you've finished.
 
@@ -105,7 +105,7 @@ You need [lwtools](http://www.lwtools.ca/) (lwasm 4.25 was used) and Python 3. T
 make
 ```
 
-This writes `build/VECTOR.BIN` and `build/vector3d.dsk`.
+This writes `build/VECTOR3D.BIN` and `build/vector3d.dsk`.
 
 To check the pictures and re-measure everything in XRoar (`make check`, `make bench`, `make pics`), see [docs/TESTING.md](docs/TESTING.md).
 

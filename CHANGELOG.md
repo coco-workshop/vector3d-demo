@@ -6,6 +6,7 @@ All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
 - **Help on H or ENTER** in each demo, instead of K. Any key, BREAK included, goes back to the demo.
 - **Help pages list every key** that works in that demo, now including C (line colour), 1 2 3 (another demo) and BREAK (main menu).
+- **Program file renamed** to `VECTOR3D.BIN`: load it with `LOADM"VECTOR3D"`. The release files are `release/VECTOR3D.BIN` and `release/vector3d.dsk`.
 - **W** switches the objects between wireframe and hidden lines (was H).
 - **Fix:** the wireframe could never be turned on. The setting starts at 1 and the key flipped all its bits, giving $FE, which still meant hidden lines removed. The test scripts set it to $FF and so hid the bug; they now set 1. Found on the real machine.
 - The objects' status line says `WIRE ON` / `WIRE OFF` instead of `HID ON` / `HID OFF`.
