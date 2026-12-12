@@ -13,6 +13,7 @@ All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 - **Tests:** about 50 times faster (XRoar kept stopped between steps, `TCP_NODELAY`); `run.py grid` sweeps every grid pose; a failed XRoar start no longer leaves XRoar running.
 - Smooth mode is unchanged within one timer step; RAM left below the screen window is 1,014 bytes (929 less).
 - Pictures re-taken, with a new one of grid mode.
+- Tried by hand on an original Tandy CoCo 3 (GIME87, 6309): smooth and grid modes, F, G and V all work.
 
 ## v0.5.1 - 2026-12-11
 
