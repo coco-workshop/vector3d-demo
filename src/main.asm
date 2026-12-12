@@ -5,9 +5,24 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ;
 ; Screen: GIME 256x192, 1 bit per pixel, 32 bytes per row, 6144 bytes.
-; Two frame buffers in physical 8K blocks $30 and $31. The back buffer
-; is always mapped at logical $6000-$7FFF (MMU task 0, slot 3).
+; Three frame buffers in physical 8K blocks $30, $31 and $32 (key B uses
+; two of them). The buffer being drawn ("back") is always mapped at
+; logical $6000-$7FFF (MMU task 0, slot 3, register $FFA3), so drawing
+; code never needs to know which buffer it is writing to.
 ; The program runs with DP = $00 and never returns to BASIC.
+;
+; This file: start-up, main loop, interrupt, keys, frame begin/end,
+; fixed frame rate, T/P timing, text, clearing, maths and lines.
+; The demo modes themselves are in modes.asm (included near the end);
+; tables and generated code are in gen.asm (written by tools/gen.py).
+; docs/DESIGN.md has diagrams of the flow and a list of the routines.
+;
+; Register conventions used throughout:
+;   - DP is always $00, so "<name" is a 1-byte direct-page address.
+;   - Routines say what they take and return; anything not mentioned
+;     may be changed. Most of them change A, B (D) and X.
+;   - Fixed point is written as integer.fraction bits: 12.4 means
+;     12 bits of whole units and 4 bits of sixteenths.
 
 	pragma	6309
 
@@ -20,6 +35,8 @@ ZPORT	equ	32		; maze portal near plane (2 units)
 MAXD	equ	7		; maze portal recursion depth at start (key V)
 
 ; ---------------------------------------------------------------- DP vars
+; All variables live in the direct page ($0000-$00FF), so every access
+; is a short, fast direct-page instruction. start clears them all.
 	org	0
 tick	rmb	2		; 60 Hz field counter (IRQ)
 pend	rmb	1		; buffer waiting to be shown ($FF = none)
@@ -31,58 +48,58 @@ rbars	rmb	1		; raster bars on
 colix	rmb	1		; palette choice
 keys	rmb	8		; key matrix, 1 = down (per column)
 press	rmb	8		; newly pressed this scan
-vmask	rmb	1
+vmask	rmb	1		; vertical line: bit mask of the column
 lx0	rmb	1		; line endpoints: keep this order
 ly0	rmb	1
 lx1	rmb	1
 ly1	rmb	1
-ldxv	rmb	1
-ldyv	rmb	1
-lcnt	rmb	1
-pptr	rmb	2
-porig	rmb	3
-ymin	rmb	1
+ldxv	rmb	1		; line: |dx| (ldxv and ldyv must stay adjacent)
+ldyv	rmb	1		; line: |dy|; vertical lines: rows - 1
+lcnt	rmb	1		; line: pixels left
+pptr	rmb	2		; shallow line: address of the patched exit
+porig	rmb	3		; shallow line: the bytes the patch replaced
+ymin	rmb	1		; objects: rows used by this frame's vertices
 ymax	rmb	1
 bbox	rmb	6		; ymin,ymax drawn into buffers 0, 1, 2
-s8a	rmb	1
+s8a	rmb	1		; smul8 operands (kept for the sign fix-up)
 s8b	rmb	1
-ma	rmb	2
+ma	rmb	2		; maths: multiplier, multiplicand, ...
 mb	rmb	2
-mr	rmb	4
-md	rmb	2
-msign	rmb	1
-dcnt	rmb	1
-rr	rmb	1
-tt	rmb	1
-lead	rmb	1
-dig	rmb	1
+mr	rmb	4		; ... 32-bit result / dividend
+md	rmb	2		; ... divisor
+msign	rmb	1		; muldiv: sign of the result
+dcnt	rmb	1		; general loop counter
+rr	rmb	1		; objects: reciprocal for this vertex; matrix entry
+tt	rmb	1		; scratch byte
+lead	rmb	1		; number printing: leading-zero flag
+dig	rmb	1		; number printing: digits left; FPS tens
 v_stR	rmb	2		; CPU specific routine vectors
 v_stL	rmb	2
 v_proj	rmb	2
 v_mdiv	rmb	2
-frames	rmb	1
-ftick	rmb	2
-fps10	rmb	2
-tmp	rmb	2
-tmp2	rmb	2
+frames	rmb	1		; frames shown since the FPS figure was last worked out
+ftick	rmb	2		; tick when that count started
+fps10	rmb	2		; frames a second x 10
+tmp	rmb	2		; scratch
+tmp2	rmb	2		; scratch (objects: name of the current object)
 ; objects
 erase	rmb	1		; 0 full clear, 1 band clear
 hidden	rmb	1		; 1 = hidden lines removed
-objn	rmb	1
-anga	rmb	1
-angb	rmb	1
-sn	rmb	1
+objn	rmb	1		; current object (0 cube, 1 icosahedron, 2 dodecahedron)
+anga	rmb	1		; turn about the upright axis (256 steps a turn)
+angb	rmb	1		; tip (256 steps a turn)
+sn	rmb	1		; sincos results, signed 1.7
 cs	rmb	1
-sa	rmb	1
+sa	rmb	1		; sin/cos of anga and angb, signed 1.7
 ca	rmb	1
 sb	rmb	1
 cb	rmb	1
-mat	rmb	9
-ovals	rmb	2
-oxf	rmb	2
-oedg	rmb	2
-ofac	rmb	2
-onval	rmb	1
+mat	rmb	9		; rotation matrix, row by row, signed 1.7
+ovals	rmb	2		; object: its value table for this zoom
+oxf	rmb	2		; object: compiled vertex code
+oedg	rmb	2		; object: edge list
+ofac	rmb	2		; object: face list
+onval	rmb	1		; object: number of values, faces, vertices
 onfac	rmb	1
 onvert	rmb	1
 ; maze
@@ -91,17 +108,17 @@ pzf	rmb	2
 yaw	rmb	1
 camx	rmb	2		; integer units
 camz	rmb	2
-ci	rmb	1
+ci	rmb	1		; camera's cell (column i, row j of the map)
 cj	rmb	1
-X0	rmb	2
+X0	rmb	2		; camera space position of lattice point (0,0)
 Z0	rmb	2
-ptx	rmb	2
+ptx	rmb	2		; getpt result: a lattice point in camera space
 ptz	rmb	2
-pax	rmb	2
+pax	rmb	2		; the two ends (a, b) of the wall or opening in hand
 paz	rmb	2
 pbx	rmb	2
 pbz	rmb	2
-ti	rmb	1
+ti	rmb	1		; camera's position inside its cell (grid poses)
 tj	rmb	1
 vi	rmb	1		; visit: cell, window, depth
 vj	rmb	1
@@ -109,25 +126,25 @@ wl	rmb	1
 wr	rmb	1
 dep	rmb	1
 dirp	rmb	2		; current direction record
-ni	rmb	1
+ni	rmb	1		; the neighbouring cell being looked at
 nj	rmb	1
 ca_	rmb	1		; corner flags for ends a and b
 cb_	rmb	1
-sxa	rmb	2
+sxa	rmb	2		; screen x of ends a and b (16 bit, may be off screen)
 sxb	rmb	2
-ta_	rmb	2
+ta_	rmb	2		; wall half-height in pixels at ends a and b
 tb_	rmb	2
 cla	rmb	1		; end a / b moved by clipping
 clb	rmb	1
-nl	rmb	2
+nl	rmb	2		; doport: the new window (nl = left, nl+1 = right)
 nr	rmb	2
-mvd	rmb	2
+mvd	rmb	2		; movement step; line test: result pointer
 prof	rmb	1		; P profile: 0 off, else phase+1 (1-4)
 pdone	rmb	1		; a profile has finished: show its line
 prep	rmb	1		; 64-frame runs left in this phase
 pacc	rmb	2		; ticks so far in this phase
 bench	rmb	1		; frames left in an unlocked timing run
-btick	rmb	2
+btick	rmb	2		; tick when the timing run started
 fcyc	rmb	4		; last timing run: cycles per frame
 res	rmb	10		; line test: ticks per set
 txtd	rmb	1		; text rows need redrawing in this many buffers
@@ -143,7 +160,7 @@ gdz	rmb	2
 gdy	rmb	1
 gready	rmb	1		; grid pose tables built
 gtab	rmb	1		; this frame's lookup routine (0 = none)
-gpose	rmb	1
+gpose	rmb	1		; this frame's grid pose (0-6)
 gpbase	rmb	2		; table of this frame's pose
 gpa	rmb	2		; last two points looked up (0 = none)
 gpb	rmb	2
@@ -151,7 +168,7 @@ maxd	rmb	1		; maze: portal recursion depth (7, 5, 4, 3)
 helpfor	rmb	1		; the demo (1-3) the help page was opened from
 m1done	rmb	1		; the line test has results to show again
 clrt	rmb	2		; line test: ticks for 256 clears
-gu	rmb	1		; table building
+gu	rmb	1		; gbuild: lattice point being built
 gv	rmb	1
 zoom	rmb	1		; objects: zoom level 0-2 (key Z)
 bxtop	rmb	1		; objects: this zoom's box (from zbox)
@@ -159,7 +176,7 @@ bxbot	rmb	1
 bxc0	rmb	1		; first byte column
 bxk	rmb	1		; 7-byte pushes a row (2 or 3)
 bxend	rmb	2		; BUF + first column + width: a row's end
-bcnt	rmb	1
+bcnt	rmb	1		; boxclr: rows left
 fpsd	rmb	1		; FPS figure alone needs redrawing in this many buffers
 fpsat	rmb	2		; its screen address (set by a full text redraw)
 DPEND	equ	*
@@ -174,8 +191,13 @@ GENEND	equ	*
 	endc
 
 	org	$4200
-start	orcc	#$50
-	lds	#$0E00
+
+; ---------------------------------------------------------------- start
+; LOADM jumps here (through the hook at $0167). Takes the machine over
+; from BASIC: interrupts off, own stack, own direct page, GIME set up
+; for 256x192x2, then the menu. BASIC is never returned to.
+start	orcc	#$50		; IRQ and FIRQ off while we set up
+	lds	#$0E00		; stack $0400-$0DFF, below the generated code
 ; The help pages are loaded at HELPLD, in the BASIC RAM the screen
 ; buffers will use; copy them to HELPRUN (block $34, above the grid
 ; pose tables) before anything else touches that memory.
@@ -188,16 +210,16 @@ start	orcc	#$50
 	cmpx	#helpend
 	blo	@h
 	clra
-	tfr	a,dp
+	tfr	a,dp		; DP = $00: all variables are direct page
 	ldx	#0
-@c	clr	,x+
+@c	clr	,x+		; every variable starts at 0
 	cmpx	#DPEND
 	blo	@c
 ; CPU detection: $10 $43 is COMD on a 6309; a 6809 ignores the
 ; page-2 prefix and executes COMA.
 	ldd	#$0001
-	fcb	$10,$43
-	cmpb	#$01
+	fcb	$10,$43		; COMD (6309) or COMA (6809)
+	cmpb	#$01		; B untouched: it's a 6809
 	beq	@m09
 	lda	#1
 	sta	<cpu
@@ -209,6 +231,8 @@ start	orcc	#$50
 @m09	ldu	#stL09
 	ldy	#prj09
 	ldd	#mdv09
+; The routines that differ by CPU are called through these vectors
+; (jsr [v_proj] and so on), so the rest of the code doesn't care.
 @vec	std	<v_mdiv
 	sty	<v_proj
 	stu	<v_stL
@@ -219,28 +243,28 @@ start	orcc	#$50
 @v1	std	<v_stR
 ; GIME: CoCo 3 mode, MMU on, constant $FExx, 256x192x2 graphics
 	sta	$FFD9		; 1.79 MHz
-	lda	#$4C
-	sta	$FF90
-	clr	$FF91
-	clr	$FF92
-	clr	$FF93
-	lda	#$80
+	lda	#$4C		; INIT0: CoCo 3 mode, MMU on, GIME IRQ/FIRQ off,
+	sta	$FF90		; $FExx constant, standard SCS (disk at $FF40)
+	clr	$FF91		; INIT1: MMU task 0, timer at 63.5 us
+	clr	$FF92		; no GIME IRQ sources: the PIA's field sync is used
+	clr	$FF93		; no GIME FIRQ sources
+	lda	#$80		; VMODE: graphics, 60 Hz, 1 line per row
 	sta	$FF98
-	lda	#$08
+	lda	#$08		; VRES: 192 rows, 32 bytes a row, 2 colours
 	sta	$FF99
-	clr	$FF9A
+	clr	$FF9A		; border black
 	clr	$FF9B
-	clr	$FF9C
-	clr	$FF9F
-	clr	$FFB0
-	jsr	setcol
-	ldd	#$C000		; show buffer 0
-	sta	$FF9D
-	stb	$FF9E
+	clr	$FF9C		; no vertical scroll
+	clr	$FF9F		; no horizontal offset
+	clr	$FFB0		; palette 0 (background): black
+	jsr	setcol		; palette 1 (lines): green
+	ldd	#$C000		; show buffer 0: block $30 = address $60000,
+	sta	$FF9D		; which the GIME takes in units of 8 bytes
+	stb	$FF9E		; ($60000 / 8 = $C000)
 	lda	#$FF
-	sta	<pend
+	sta	<pend		; no buffer waiting to be shown
 	lda	#3
-	sta	<nbuf
+	sta	<nbuf		; three buffers to start with
 ; IRQ: PIA0 field sync (60 Hz). Both the $010C RAM vector and the
 ; $FEF7 secondary vector are pointed at our handler.
 	lda	#$7E
@@ -250,26 +274,30 @@ start	orcc	#$50
 	stx	$010D
 	stx	$FEF8
 	lda	$FF01
-	anda	#$FE
+	anda	#$FE		; PIA0 CA1 (horizontal sync): no interrupt
 	sta	$FF01
 	lda	$FF03
-	ora	#$01
+	ora	#$01		; PIA0 CB1 (field sync, 60 Hz): interrupt on
 	sta	$FF03
-	lda	$FF02
-	andcc	#$EF
-	clr	$FF20
+	lda	$FF02		; read port B to clear any pending field sync
+	andcc	#$EF		; IRQ on
+	clr	$FF20		; logic analyser marker low (see beginframe)
 	lda	#1
-	sta	<hidden
+	sta	<hidden		; objects start with hidden lines removed ...
 	lda	#$FF
-	sta	<spin
+	sta	<spin		; ... and turning by themselves
 	lda	#$33		; grid pose tables: blocks $33-$34 at $8000-$BFFF
 	sta	$FFA4
 	lda	#$34
 	sta	$FFA5
-	jsr	gbuild
+	jsr	gbuild		; about 0.6 s on a 6809 (the screen stays blank)
 	lda	#MAXD
 	sta	<maxd
 	clr	<mode		; start at the menu
+
+; ---------------------------------------------------------------- main loop
+; Every mode (m0-m4, in modes.asm) runs its own loop and comes back here
+; when a key changes <mode>. This is the only place a mode is chosen.
 mainlp	jsr	unpatch		; a profile cut short by BREAK leaves no RTS behind
 	clr	<prof
 	lda	<mode
@@ -283,23 +311,30 @@ mainlp	jsr	unpatch		; a profile cut short by BREAK leaves no RTS behind
 	jmp	m4
 
 ; ---------------------------------------------------------------- IRQ
-irq	lda	$FF02
+; 60 Hz, at the start of vertical blanking (PIA0 field sync). This is
+; where buffers are flipped: endframe only queues a finished buffer in
+; <pend>, and the flip happens here, during blanking, so a frame is never
+; seen half drawn. Also counts fields in <tick>, the program's clock.
+; Short on purpose (about 40 cycles): it runs during every frame.
+irq	lda	$FF02		; acknowledge the PIA's field sync interrupt
 	lda	<pend		; a buffer waiting? show it now
-	bmi	@n
+	bmi	@n		; $FF: nothing queued
 	sta	<shown
 	lsla
-	ldx	#vidtab
+	ldx	#vidtab		; buffer number -> GIME video start address
 	ldd	a,x
 	sta	$FF9D
 	stb	$FF9E
 	lda	#$FF
-	sta	<pend
+	sta	<pend		; queue empty again
 @n	ldd	<tick
 	addd	#1
 	std	<tick
 	rti
 
 ; ---------------------------------------------------------------- palette
+; Key C: the line colour (palette register 1) cycles through these RGB
+; values: green, white, yellow, cyan. The background stays black.
 pals	fcb	$12,$3F,$36,$1B
 setcol	ldx	#pals
 	ldb	<colix
@@ -310,31 +345,38 @@ setcol	ldx	#pals
 
 ; ---------------------------------------------------------------- keys
 ; Scan all 8 columns. keys[c] bit r = key down; press[c] = new presses.
+; The keyboard is a matrix: writing a 0 to one bit of $FF02 (PIA0 port B)
+; selects a column, and the rows of that column read back as 0 bits in
+; $FF00. A key is column c, row r: e.g. W is press+7 bit $04, H press+0
+; bit $02. press[] is "down now and not down last scan", so a held key
+; acts once; the arrows use keys[] instead, to act while held.
 scankeys
-	ldx	#0
-	ldb	#$FE
+	ldx	#0		; column 0-7
+	ldb	#$FE		; one 0 bit: the column being read
 @l	stb	$FF02
 	lda	$FF00
-	coma
-	anda	#$7F
+	coma			; 1 = key down
+	anda	#$7F		; bit 7 is the joystick comparator, not a key
 	pshs	a
-	lda	keys,x
+	lda	keys,x		; last scan
 	coma
-	anda	,s
+	anda	,s		; down now, up last time
 	sta	press,x
 	puls	a
 	sta	keys,x
 	leax	1,x
-	orcc	#1
+	orcc	#1		; shift a 1 in behind the 0: next column
 	rolb
 	cmpx	#8
 	bne	@l
-	lda	#$FF
+	lda	#$FF		; no column selected
 	sta	$FF02
 	rts
 
 ; global keys: 1/2/3 mode, BREAK menu, R raster bars, C colour, H/ENTER help, F frame rate.
-; Z = no mode change.
+; Called by every mode right after scankeys. Returns with the Z flag
+; clear if <mode> was changed (the caller then jumps to mainlp), Z set
+; if the mode stays. The checks are in priority order: a mode key wins.
 globkeys
 	lda	<press+2
 	bita	#$40		; BREAK
@@ -362,17 +404,17 @@ globkeys
 	bita	#$42		; 'H' or ENTER: this demo's help page
 	beq	@c2
 	lda	<mode
-	beq	@c2
+	beq	@c2		; not from the menu ...
 	cmpa	#4
-	bhs	@c2
-	sta	<helpfor
-	lda	#4
+	bhs	@c2		; ... nor from the help page itself
+	sta	<helpfor	; remember which demo to go back to
+	lda	#4		; mode 4: help page
 	bra	@set
 @c2	lda	<press+2
 	bita	#$04		; 'R': raster bars
 	beq	@d
 	com	<rbars
-	clr	$FF9A
+	clr	$FF9A		; border back to black (bar sets it when on)
 @d	lda	<press+3
 	bita	#$01		; 'C'
 	beq	@e
@@ -387,9 +429,9 @@ globkeys
 	blo	@g
 	clra
 @g	sta	<frate
-	jsr	ratereset
+	jsr	ratereset	; time the new rate from now
 	lda	<nbuf
-	sta	<txtd
+	sta	<txtd		; status line shows RATE: redraw it
 @f	orcc	#$04		; Z set = stay
 	rts
 
@@ -398,17 +440,19 @@ globkeys
 ; fields nextq, nextq+frate, ... A frame that is ready early waits for
 ; its field. One that misses it goes at once, is counted in late, and
 ; the next ones are timed from there.
+; Called by endframe before the buffer is queued; the IRQ then shows
+; it at the next field, so a frame waiting here goes up on field nextq.
 pace	ldd	<tick
 	subd	<nextq
 	bmi	pace		; before its field: wait
-	beq	@on
-	ldd	<late
+	beq	@on		; exactly on time
+	ldd	<late		; after it: count a late frame ...
 	addd	#1
 	std	<late
-	ldd	<tick
+	ldd	<tick		; ... and time the next one from now
 	bra	@n
 @on	ldd	<nextq
-@n	addb	<frate
+@n	addb	<frate		; next frame's field = this one + frate
 	adca	#0
 	std	<nextq
 	rts
@@ -425,6 +469,11 @@ ratereset
 
 ; ---------------------------------------------------------------- frames
 ; Wait until the last flip happened, then map the new back buffer.
+; Every demo frame is: beginframe, clear, draw, (text), endframe.
+; With three buffers there's always a free one (<back> is neither shown
+; nor queued), so nothing waits here. With two, the one to draw into is
+; the one being replaced on screen, so wait until the queued frame has
+; actually gone up. Timing runs (T, P) never flip, so never wait.
 beginframe
 	tst	<bench
 	bne	@m
@@ -434,13 +483,20 @@ beginframe
 @w	tst	<pend
 	bpl	@w
 @m	lda	<back
-	adda	#BLKA
-	sta	$FFA3
+	adda	#BLKA		; buffer 0-2 -> physical block $30-$32
+	sta	$FFA3		; mapped at $6000: all drawing goes there
 	lda	#$02
 	sta	$FF20		; logic analyser marker high: frame work
 	rts
 
+; GIME video start ($FF9D/$FF9E) of each buffer: block * $2000 / 8
 vidtab	fdb	$C000,$C400,$C800
+
+; End a frame. Normally: queue the drawn buffer for the IRQ to show,
+; pick the next back buffer, and every 32 frames work out the FPS
+; figure. During a T or P timing run (<bench> counting down) nothing is
+; shown; when the run's 64 frames are done the cycles per frame are
+; worked out from the fields they took.
 endframe
 	clr	$FF20		; marker low
 	tst	<bench
@@ -451,14 +507,14 @@ endframe
 	dec	<bench
 	bne	@r
 	ldd	<tick
-	subd	<btick
+	subd	<btick	; D = fields the 64 frames took
 	tst	<prof
-	lbne	profrun
+	lbne	profrun		; part of a P profile: it adds up the passes
 	std	<ma
-	ldd	#29868
+	ldd	#29868		; cycles in a field (262 lines x 114 cycles)
 	std	<mb
-	jsr	umul16
-	ldb	#6
+	jsr	umul16		; mr = fields x 29868
+	ldb	#6		; / 64 frames
 @sh	lsr	<mr
 	ror	<mr+1
 	ror	<mr+2
@@ -479,22 +535,22 @@ endframe
 @nb	tst	<frate		; fixed frame rate: wait for this frame's field
 	beq	@w
 	jsr	pace
-@w	tst	<pend
-	bpl	@w
-	orcc	#$10
+@w	tst	<pend		; only one buffer can wait: if one still is,
+	bpl	@w		; wait for the IRQ to show it
+	orcc	#$10		; IRQ off while <pend>, <shown> and <back> change
 	lda	<back
-	sta	<pend
+	sta	<pend		; queued: shown at the next field
 	ldb	<nbuf
 	cmpb	#3
 	beq	@t
 	eora	#1		; two buffers: the other one
 	bra	@s
 @t	lda	#3		; three: the one neither shown nor waiting
-	suba	<shown
+	suba	<shown		; (buffers are 0, 1, 2: the three add up to 3)
 	suba	<pend
 @s	sta	<back
-	andcc	#$EF
-	clr	$FF9A
+	andcc	#$EF		; IRQ on again
+	clr	$FF9A		; raster bars: border black between frames
 ; frame rate: every 32 frames, fps*10 = 32*59.92*10 / ticks
 	inc	<frames
 	lda	<frames
@@ -502,14 +558,14 @@ endframe
 	bne	@x
 	ldd	<tick
 	subd	<ftick
-	std	<md
+	std	<md		; fields the last 32 frames took
 	ldd	<tick
 	std	<ftick
 	clr	<mr
 	clr	<mr+1
-	ldd	#19174
+	ldd	#19174		; 32 frames x 59.92 fields/s x 10
 	std	<mr+2
-	jsr	udiv
+	jsr	udiv		; fps x 10 = 19174 / fields
 	ldd	<mr+2
 	std	<fps10
 	lda	<nbuf		; only the FPS figure changed: redraw just that
@@ -517,9 +573,12 @@ endframe
 @x	rts			; 6809 about 16,000 cycles, and showed as a hitch)
 
 ; start an unlocked 64-frame timing run (key T)
+; "Unlocked": frames are drawn back to back without waiting for the
+; screen or drawing text, so the time measured is the drawing alone.
+; endframe counts <bench> down and works out the result.
 NBENCHF	equ	64
 starttime
-@w	tst	<pend
+@w	tst	<pend		; let a queued frame go up first
 	bpl	@w
 	clr	<pdone
 	jsr	unpatch		; T during a profile ends the profile
@@ -533,6 +592,10 @@ starttime
 	rts
 
 ; mr (32 bit) / 10 -> mr, remainder in B
+; udiv only divides 32 by 16 bits when the quotient fits in 16 bits, so
+; this divides in two steps, high word then low word, like long division
+; by hand. Used for printing numbers (one call per digit), which makes
+; it slow: about 900 cycles a digit on a 6809. Not for every frame.
 div10	ldd	#10
 	std	<md
 	ldd	<mr+2
@@ -570,6 +633,8 @@ p32l	lda	#7
 	bra	@s
 ; format mr (32 bit unsigned) right aligned in A characters (at most 7);
 ; returns Y pointing at the text (in numbuf, ends with a zero byte)
+; Digits are made from the right (least significant first), so the
+; text is built backwards from the end of numbuf.
 fmt32	sta	<dig
 	ldu	#numbuf+7
 @d	pshs	u
@@ -594,6 +659,8 @@ numbuf	rmb	7
 	fcb	0
 
 ;;; on-screen status, NAME:VALUE pairs split by ", "
+; All text is drawn by the mode's own text code, only in frames where
+; <txtd> (whole text) or <fpsd> (FPS figure only) says it's needed.
 ; objects row 21: "T:24617", or the P result
 t_sep	fcc	/, /
 	fcb	0
@@ -655,7 +722,10 @@ mzline	ldx	#BUF+23*256
 ; waiting for the screen and without text:
 ;   pass 1 everything, 2 no clearing, 3 no line drawing, 4 neither.
 ; A stage is switched off by writing RTS over the first byte of its
-; routine (clearband, line), so normal frames pay nothing for this.
+; routine (clearband and boxclr, line), so normal frames pay nothing for
+; this. psav keeps the bytes written over; unpatch puts them back, and
+; mainlp and enterdb call it, so a profile cut short can't leave a
+; routine switched off.
 ; Results, cycles per frame (32 bit each): pres+0 pass 1 ... pres+12
 ; pass 4; then clear = p1-p2, lines = p1-p3, rest = p1-clear-lines.
 ; Pass 4 is kept to check that the stages add up.
@@ -684,6 +754,8 @@ startprof
 	rts
 
 ; set up the pass in prof (1-4): patches, counters, start the run
+; prof - 1 as two bits: bit 0 = clearing off, bit 1 = lines off, which
+; gives passes 1-4 = all, no clear, no lines, neither.
 pphase	jsr	unpatch
 	lda	<prof
 	deca
@@ -745,7 +817,7 @@ profrun	addd	<pacc
 	lsla
 	ldx	#pres
 	leax	a,x
-	lda	<mr+1		; >> 8: take bytes 0-2 of mr as bits 8-31
+	lda	<mr+1		; / 256 frames = >> 8: mr's top 3 bytes
 	ldb	<mr+2
 	std	2,x
 	clr	,x
@@ -858,8 +930,13 @@ cleartext
 ; Clear rows A-B (A = $FF: nothing) of the objects' box, which is a whole
 ; number of 7-byte pushes wide, so nothing outside it is touched. U goes
 ; from the end of the bottom row's part upwards, a row at a time.
+; PSHU A,B,DP,X,Y stores 7 bytes below U in 12 cycles (DP is $00 and
+; A, B, X, Y are zeroed, so all 7 bytes are zero) - much faster than
+; storing a byte or a word at a time. Two or three of them clear one
+; row of the box; LEAU then moves U to the end of the box's part of the
+; row above (U went down by 14 or 21; a row is 32 bytes).
 boxclr	cmpa	#$FF
-	beq	@x
+	beq	@x		; band erase with nothing drawn yet
 	pshs	b
 	nega
 	adda	,s		; rows = B - A + 1
@@ -867,20 +944,20 @@ boxclr	cmpa	#$FF
 	sta	<bcnt
 	puls	b
 	lda	#32
-	mul
-	addd	<bxend
+	mul			; D = bottom row x 32
+	addd	<bxend		; + BUF + end column: just after the last byte
 	tfr	d,u
-	clra
+	clra			; everything that PSHU pushes must be 0
 	clrb
 	tfr	d,x
 	tfr	d,y
 	lda	<bxk
 	cmpa	#3
 	beq	@k3a
-	clra
+	clra			; A held bxk: zero it again
 @k2	pshu	a,b,dp,x,y	; 14 bytes a row
 	pshu	a,b,dp,x,y
-	leau	-18,u
+	leau	-18,u	; -32 + 14: end of the row above
 	dec	<bcnt
 	bne	@k2
 	rts
@@ -888,7 +965,7 @@ boxclr	cmpa	#$FF
 @k3	pshu	a,b,dp,x,y	; 21 bytes a row
 	pshu	a,b,dp,x,y
 	pshu	a,b,dp,x,y
-	leau	-11,u
+	leau	-11,u	; -32 + 21
 	dec	<bcnt
 	bne	@k3
 @x	rts
@@ -896,28 +973,31 @@ boxclr	cmpa	#$FF
 ; set up the box for this zoom, and fence it with dots in all three
 ; buffers: dotted rows just above and below it, and a dot every 4 rows
 ; one pixel outside its sides. Nothing draws or clears there afterwards.
+; zbox (generated by tools/gen.py from a worst-case bound, see
+; docs/TECHNICAL.md "Zoom") has 4 bytes per zoom: top row, bottom row,
+; first byte column, 7-byte pushes per row.
 zsetup	ldx	#zbox
 	ldb	<zoom
 	lslb
 	lslb
 	abx
 	ldd	,x
-	std	<bxtop
+	std	<bxtop		; bxtop, bxbot
 	ldd	2,x
-	std	<bxc0
+	std	<bxc0		; bxc0, bxk
 	lda	<bxk		; width = 7k
 	ldb	#7
 	mul
 	addb	<bxc0
 	addd	#BUF
 	std	<bxend
-	lda	#BLKA
+	lda	#BLKA		; for each of the three buffers:
 @b	sta	$FFA3
 	pshs	a
-	lda	<bxtop
+	lda	<bxtop		; dotted row just above the box
 	deca
 	bsr	@h
-	lda	<bxbot
+	lda	<bxbot		; and just below it
 	inca
 	bsr	@h
 	lda	<bxtop		; sides, rows top-1 .. bottom+1
@@ -972,7 +1052,7 @@ zsetup	ldx	#zbox
 ; key B: switch between 2 and 3 buffers (Z clear = switched; the mode
 ; then starts again, which clears all three buffers)
 keyB	lda	<press+2
-	bita	#$01
+	bita	#$01		; 'B'
 	beq	@x
 	lda	<nbuf
 	eora	#1		; 2 <-> 3
@@ -982,21 +1062,27 @@ keyB	lda	<press+2
 
 ; key P pressed? (Z clear = yes)
 keyP	lda	<press+0
-	bita	#$04
+	bita	#$04		; 'P'
 	rts
 
 ; key T pressed? (Z clear = yes)
 keyT	lda	<press+4
-	bita	#$04
+	bita	#$04		; 'T'
 	rts
 
 ; raster bar colour (border) if enabled
+; A = colour. Modes call this between stages (clearing, maths, lines,
+; text), so with key R on, the border's colour bands show how far down
+; the screen the beam got during each stage: a live time chart.
 bar	tst	<rbars
 	beq	@x
 	sta	$FF9A
 @x	rts
 
 ; ---------------------------------------------------------------- clear
+; The whole buffer mapped at $6000: U starts at its end and clr_full
+; (generated: one 5-byte push, then 877 7-byte pushes) works down to
+; its start. 6144 bytes in about 10,600 cycles on a 6809.
 clearall
 	ldu	#BUFEND
 	clra
@@ -1037,23 +1123,30 @@ dotrow	lda	#32
 	rts
 
 ; general band clear (any row count): A = top, B = bottom
+; Jumps into the middle of the same unrolled pushes as clearall, at the
+; point (from the generated table bandent) that leaves just enough
+; pushes for the band. Pushes are 7 bytes and rows 32, so the last push
+; can zero up to 6 bytes of the row above the band: callers keep that
+; row free of anything that must stay (see "fence").
+; The jump is made by pushing the entry address and "returning" to it
+; (the final RTS); clr_end's own RTS then returns to our caller.
 clearband
 	cmpa	#$FF
-	beq	@x
+	beq	@x		; band erase with nothing drawn yet
 	pshs	a
 	incb
 	pshs	b
 	lda	#32
 	mul
 	addd	#BUF
-	tfr	d,u
+	tfr	d,u		; U = just after the bottom row
 	puls	b
 	subb	,s+		; rows
 	ldx	#bandent
 	abx
 	abx
-	ldx	,x
-	pshs	x
+	ldx	,x		; entry point for that many rows
+	pshs	x		; RTS below goes there
 	clra
 	clrb
 	tfr	d,x
@@ -1069,8 +1162,12 @@ prt	lda	,y+
 @x	rts
 
 ; A = character, X = screen address; X advances by one
+; The font (generated) has 8 bytes per character from space (32) up,
+; one byte per pixel row. Each of the 8 rows is stored straight to the
+; screen, 32 bytes apart, so a character overwrites its whole 8x8 cell:
+; nothing under it needs clearing first.
 pchr	pshs	u
-	suba	#32
+	suba	#32		; font starts at the space
 	ldb	#8
 	mul
 	addd	#font
@@ -1095,6 +1192,9 @@ pchr	pshs	u
 	puls	u,pc
 
 ; D = unsigned value, printed as 5 characters, right aligned
+; Each digit is found by subtracting its power of ten until it goes
+; below zero. Leading zeros print as spaces (the last digit always
+; prints). Used by the line test's table.
 pow10	fdb	10000,1000,100,10,1
 pnum	ldy	#pow10
 	clr	<lead
@@ -1257,6 +1357,9 @@ prate	ldy	#t_rate
 
 ; ---------------------------------------------------------------- maths
 ; signed 8x8: A * B -> D
+; MUL is unsigned. For a negative operand, its unsigned value is 256
+; more than its signed one, which adds 256 x (the other operand) to the
+; product; taking the other operand off the high byte undoes that.
 smul8	sta	<s8a
 	stb	<s8b
 	mul
@@ -1269,6 +1372,8 @@ smul8	sta	<s8a
 @b	rts
 
 ; unsigned 16x16: ma * mb -> mr (32 bit)
+; Four 8x8 MULs: low x low, high x high, then the two cross products
+; added in at the middle (carries into the top byte).
 umul16	lda	<ma+1
 	ldb	<mb+1
 	mul
@@ -1295,6 +1400,9 @@ umul16	lda	<ma+1
 
 ; unsigned 32/16: mr / md -> quotient in mr+2 (16 bit), remainder in D.
 ; Requires mr high word < md.
+; Shift-and-subtract, one quotient bit per pass, 16 passes: D holds the
+; running remainder, and each quotient bit is shifted into mr+2/mr+3 as
+; the dividend's low word shifts out. About 400 cycles on a 6809.
 udiv	ldd	<mr
 	pshs	a
 	lda	#16
@@ -1314,6 +1422,8 @@ udiv	ldd	<mr
 	rts
 
 ; signed muldiv: ma * mb / md -> D (all signed 16 bit), 6809 version
+; Called through v_mdiv. Used by the maze's clipping. Works on the
+; absolute values (umul16, udiv) and puts the sign back at the end.
 mdv09	clr	<msign
 	ldd	<ma
 	bpl	@a
@@ -1348,12 +1458,16 @@ mdv09	clr	<msign
 
 ; 6309 version: MULD then DIVQ
 mdv309	ldd	<ma
-	muld	<mb
-	divq	<md
+	muld	<mb		; Q (D:W) = D x mb, signed 32-bit
+	divq	<md		; W = Q / md, D = remainder, signed
 	tfr	w,d
 	rts
 
 ; projection: D = X (signed), mb = RZ  ->  D = (X * RZ) >> 13
+; Called through v_proj. RZ comes from the maze's reciprocal table
+; (rztab = 131072 / depth), so this is "X / depth" scaled to pixels,
+; with a multiply instead of a divide. >> 13 is done as << 3 and then
+; taking the top 16 bits of the 32-bit product.
 prj09	clr	<msign
 	tsta
 	bpl	@a
@@ -1380,16 +1494,18 @@ prj09	clr	<msign
 	addd	#1
 @x	rts
 
-prj309	muld	<mb
-	addr	w,w
+prj309	muld	<mb		; Q = X x RZ (signed)
+	addr	w,w		; Q << 1 (W's carry into D) ...
 	rold
-	addr	w,w
+	addr	w,w		; ... << 2 ...
 	rold
-	addr	w,w
+	addr	w,w		; ... << 3: D = Q >> 13
 	rold
 	rts
 
 ; A = angle -> <sn, <cs
+; 256 steps a turn, signed 1.7 (+-127). Cosine is sine a quarter turn
+; (64 steps) on; B wraps round at 256 by itself.
 sincos	ldx	#sintab
 	tfr	a,b
 	abx
@@ -1405,48 +1521,60 @@ sincos	ldx	#sintab
 ; ---------------------------------------------------------------- lines
 ; Draw (lx0,ly0)-(lx1,ly1). All coordinates must be on screen.
 ; ldxv and ldyv must stay adjacent (ldd <ldxv in the patch routines).
+; Lines are ORed in (pixels set, never cleared), which is why every
+; frame starts by clearing. The ends are sorted so x always grows; then:
+;   shallow (|dx| >= |dy|), going down or up: an unrolled loop that
+;     builds a byte in A and writes it once per 8 pixels (generated
+;     code, sd*/su* and their slot tables). Lines 48 pixels across or
+;     more first write dx and dy into that code (sdpatch, supatch), so
+;     it uses immediate operands; shorter ones use copies that read them
+;     from the direct page, because patching wouldn't pay for itself.
+;   steep (|dy| > |dx|): one row at a time, through v_stR / v_stL
+;     (different code for the 6809 and the 6309).
+;   vertical: vert.
+; docs/TECHNICAL.md "Lines" has the details and the timings.
 SHORTL	equ	48		; shallow lines shorter than this aren't patched
 line	ldb	<lx1
 	subb	<lx0
 	bcc	@a5
-	ldd	<lx0
+	ldd	<lx0		; x1 < x0: swap the ends (lx0,ly0 <-> lx1,ly1)
 	ldx	<lx1
 	stx	<lx0
 	std	<lx1
 	ldb	<lx1
 	subb	<lx0
-@a5	stb	<ldxv
+@a5	stb	<ldxv		; dx (>= 0)
 	lda	<ly1
 	suba	<ly0
-	bcs	@up
-	sta	<ldyv
+	bcs	@up		; going up the screen
+	sta	<ldyv		; dy (>= 0)
 	cmpa	<ldxv
-	bhi	@sR
+	bhi	@sR		; steep, going down-right
 	cmpb	#SHORTL
 	bhs	@ld
-	ldu	#sDslots
+	ldu	#sDslots	; shallow down, short: unpatched copy
 	jmp	shcom
-@ld	jsr	sdpatch
+@ld	jsr	sdpatch		; shallow down, long: write dx, dy into the code
 	ldu	#sdslots
 	jmp	shcom
 @up	nega
-	sta	<ldyv
+	sta	<ldyv		; |dy|
 	cmpa	<ldxv
-	bhi	@sL
+	bhi	@sL		; steep, going up-right = down-left from the other end
 	cmpb	#SHORTL
 	bhs	@lu
-	ldu	#sUslots
+	ldu	#sUslots	; shallow up, short
 	jmp	shcom
-@lu	jsr	supatch
+@lu	jsr	supatch		; shallow up, long
 	ldu	#suslots
 	jmp	shcom
 @sR	tst	<ldxv
-	beq	@v0
+	beq	@v0		; dx = 0: vertical
 	jmp	[v_stR]
 @sL	tst	<ldxv
 	beq	@v1
 	jmp	[v_stL]
-@v0	lda	<ly0
+@v0	lda	<ly0		; vertical, drawn from the top end
 	ldb	<lx0
 	bra	vert
 @v1	lda	<ly1
@@ -1454,22 +1582,26 @@ line	ldb	<lx1
 	bra	vert
 
 ; vertical line: A = top y, B = x, <ldyv+1 rows
+; vl_* (generated) is 192 copies of "set the bit at X, X += 32", 9 bytes
+; each, ending at vl_end. Jumping in (rows x 9) bytes before vl_end runs
+; exactly that many rows: no loop, no counter.
 vert	pshs	b
 	tfr	a,b
 	ldx	#rowtab
 	abx
 	abx
-	ldx	,x
+	ldx	,x		; start of the top row
 	ldb	,s
 	lsrb
 	lsrb
 	lsrb
-	abx
+	abx			; + x / 8: the byte
 	puls	b
 	andb	#7
 	ldu	#bittab
-	lda	b,u
+	lda	b,u		; x mod 8 -> bit mask ($80 is the leftmost pixel)
 	sta	<vmask
+; enter here with X and vmask already set
 vertn	ldb	<ldyv
 	incb
 	lda	#9
@@ -1495,6 +1627,13 @@ addr	pshs	b
 	rts
 
 ; shallow line common setup, U = slot table of the direction
+; A slot table has an entry per bit position (0-7) of a byte: the code
+; that plots that pixel. Drawing starts at the slot of x0's bit with the
+; byte at X loaded into A; the slot after the last pixel gets "JMP
+; lexit" written over its first 3 bytes (only once the line is in its
+; last byte: lcnt counts the byte boundaries still to cross), so there's
+; no per-pixel counter. lexit writes the last byte and puts the 3
+; bytes back (kept in porig, at pptr).
 shcom	ldx	#rowtab
 	ldb	<ly0
 	abx
@@ -1504,7 +1643,7 @@ shcom	ldx	#rowtab
 	lsrb
 	lsrb
 	lsrb
-	abx
+	abx			; X = first byte of the line
 	lda	<lx1
 	lsra
 	lsra
@@ -1515,30 +1654,30 @@ shcom	ldx	#rowtab
 	lsrb
 	stb	<lcnt
 	suba	<lcnt
-	sta	<lcnt
+	sta	<lcnt		; bytes from the first to the last
 	ldb	<lx1
 	andb	#7
-	incb
+	incb			; the slot after the last pixel ...
 	lslb
 	ldy	b,u
-	sty	<pptr
+	sty	<pptr		; ... is the one to patch
 	ldd	,y
-	std	<porig
+	std	<porig		; keep its first 3 bytes
 	lda	2,y
 	sta	<porig+2
 	tst	<lcnt
-	bne	@np
-	lda	#$7E
-	sta	,y
+	bne	@np		; not in the last byte yet: the slot code
+	lda	#$7E		; patches it when it gets there
+	sta	,y		; JMP ...
 	ldd	#lexit
-	std	1,y
+	std	1,y		; ... lexit
 @np	ldb	<lx0
 	andb	#7
 	lslb
-	ldu	b,u
+	ldu	b,u		; slot of the first pixel
 	ldb	<ldxv
-	lsrb
-	lda	,x
+	lsrb			; Bresenham error starts at dx / 2
+	lda	,x		; the byte as it is (lines are ORed in)
 	jmp	,u
 
 ; exit from a shallow line: store last byte, undo the patch
@@ -1551,6 +1690,10 @@ lexit	sta	,x
 	rts
 
 ; steep lines, 6809: from (x0,y0) down-right / from (x1,y1) down-left
+; Always drawn downwards. The generated slots (one per bit position)
+; each do "LDA ,X / ORA #bit / STA ,X", step 32 bytes down, and take dx
+; from the error in B; when it goes below zero they move one pixel
+; across, i.e. on to the next slot. Y counts the rows.
 stR09	lda	<ly0
 	ldb	<lx0
 	ldu	#tRslots
@@ -1572,6 +1715,8 @@ stc09	pshs	b
 	lsrb
 	jmp	,u
 
+; steep lines, 6309: the same, but each slot sets the bit with OIM (one
+; instruction instead of LDA/ORA/STA) and W counts the rows (DECW).
 stR309	lda	<ly0
 	ldb	<lx0
 	ldu	#qRslots
@@ -1588,9 +1733,9 @@ stc309	pshs	b
 	clra
 	ldb	<ldyv
 	addd	#1
-	tfr	d,w
+	tfr	d,w		; W = rows to draw
 	ldb	<ldyv
-	lsrb
+	lsrb			; error starts at dy / 2
 	jmp	,u
 
 ; full-height corner line at x = B: rows 10-182, the maze's 3D area
@@ -1599,8 +1744,12 @@ vfull	lda	#172		; rows 10-182: the maze's 3D area inside the fence
 	lda	#10
 	jmp	vert
 
+; the five modes and the maze and objects code
 	include	"modes.asm"
 
+; The code must end below $5FF0: the frame buffer window starts at
+; $6000, and a band clear can write a few bytes below a band (the 16
+; bytes from $5FF0 are kept free as a guard).
 ENDCODE	equ	*
 	ifgt	ENDCODE-$5FF0
 	error	"code overlaps the frame buffer window"
@@ -1615,6 +1764,8 @@ HELPRUN	equ	$B800
 	org	HELPLD
 ; help pages (H or ENTER in each demo): row, text, 0 ... $FF
 ; 32 characters a row at most; row 23 is the footer
+; Each entry is: text row (0-23), the text, a 0 byte. $FF ends a page.
+; m4 (modes.asm) prints them; hpages lists the three pages.
 hp1
 	fcb	0
 	fcc	"LINE TEST - KEYS"

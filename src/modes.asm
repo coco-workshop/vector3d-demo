@@ -1,13 +1,26 @@
 ; vector3d-demo - the three demo modes
 ; Copyright (C) 2026 Daniel Spears (BlueTip) and contributors
 ; SPDX-License-Identifier: GPL-3.0-or-later
+;
+; Included by main.asm. Each mode is a routine (m0-m4) that runs its own
+; loop and jumps back to mainlp when a key changes <mode>:
+;   m0 menu, m1 line test, m2 objects, m3 maze, m4 help page.
+; m2 and m3 follow the same frame pattern:
+;   beginframe, clear, work out and draw the picture, text if needed,
+;   endframe, scankeys, globkeys, the mode's own keys.
+; The objects' maths (rotation, back faces, edges) follows m2; the
+; maze's camera, grid mode, pose tables and portal renderer follow m3.
 
-; screen address of text cell (column, row)
+; screen address of text cell (column, row): a text row is 8 pixel rows
+; of 32 bytes, so row r starts r * 256 bytes into the buffer
 TXT	macro
 	ldx	#BUF+(\2)*256+(\1)
 	endm
 
-; enter double-buffered drawing: clear both buffers, show buffer 0
+; enter double-buffered drawing: clear all three buffers, show buffer 0
+; Every mode starts here. It also ends any T or P run (a result belongs
+; to the mode it was taken in), resets the FPS count and the fixed-rate
+; timing, and asks for the text to be drawn into every buffer (txtd).
 enterdb
 	jsr	unpatch		; B (buffers) or a restart during a profile ends it
 	clr	<prof
@@ -16,9 +29,9 @@ enterdb
 	ldd	#0
 	std	<fcyc
 	std	<fcyc+2
-@w	tst	<pend
+@w	tst	<pend		; let a queued frame go up first
 	bpl	@w
-	lda	#BLKA+2
+	lda	#BLKA+2		; clear blocks $32, $31, $30
 @c	sta	$FFA3
 	pshs	a
 	jsr	clearall
@@ -26,14 +39,14 @@ enterdb
 	deca
 	cmpa	#BLKA
 	bhs	@c
-	ldd	#$C000
+	ldd	#$C000		; show buffer 0 (block $30) ...
 	sta	$FF9D
 	stb	$FF9E
 	clr	<shown
 	lda	#1
-	sta	<back
-	ldd	#$FF00
-	std	<bbox
+	sta	<back		; ... and draw into buffer 1 first
+	ldd	#$FF00		; band erase: nothing drawn in any buffer yet
+	std	<bbox		; ($FF = no rows; see boxclr / clearband)
 	std	<bbox+2
 	std	<bbox+4
 	clr	<frames
@@ -72,6 +85,8 @@ t_ok	fcc	/BREAK GOES BACK TO THIS MENU/
 t_os	fcc	"3D VECTOR PROOF OF CONCEPT"
 	fcb	0
 
+; The menu is drawn once, straight into buffer 0 (on show), then waits
+; for keys. globkeys does all the work: 1, 2, 3 choose a demo.
 m0	jsr	enterdb
 	lda	#BLKA
 	sta	$FFA3
@@ -126,6 +141,11 @@ m0	jsr	enterdb
 
 ; =========================================================== mode 1
 ; Line benchmark. Single buffer (buffer 0 shown and drawn).
+; benchtab (generated) lists the line sets: shallow, steep, 45 degrees,
+; vertical, short. Each set is 32 lines (x0,y0,x1,y1 per line, $FF at the
+; end) and is drawn REP times; the fields it took go in res. Then 256
+; whole-screen clears are timed. The results are only drawn at the end,
+; so text costs nothing during the timing.
 REP	equ	64		; passes per line set
 t_m1	fcc	/LINE TEST, /
 	fcb	0
@@ -152,10 +172,10 @@ m1	jsr	enterdb
 	stx	<tmp2
 	ldu	#res
 	stu	<mvd
-@set	ldd	<tick
+@set	ldd	<tick		; start of this set
 	std	<ftick
 	lda	#REP
-	sta	<ti
+	sta	<ti		; passes left
 @rep	ldy	[tmp2]
 @ln	lda	,y
 	cmpa	#$FF
@@ -172,12 +192,12 @@ m1	jsr	enterdb
 	bne	@rep
 	ldd	<tick
 	subd	<ftick
-	std	[mvd]
+	std	[mvd]		; fields for REP passes of this set
 	ldd	<mvd
 	addd	#2
 	std	<mvd
 	ldx	<tmp2
-	leax	6,x
+	leax	6,x		; next set (6 bytes: lines, name, pixel count)
 	stx	<tmp2
 	cmpx	#benchtab+6*NBENCH
 	bne	@set
@@ -231,9 +251,9 @@ m1res
 	jsr	pchr
 	ldd	[mvd]
 	std	<ma
-	ldd	#4667
+	ldd	#4667		; 29868 cycles a field x 10 / 64 passes
 	std	<mb
-	jsr	umul16
+	jsr	umul16		; / pixels in the set: cycles per pixel x 10
 	ldu	<tmp2
 	ldd	[4,u]
 	std	<md
@@ -249,12 +269,12 @@ m1res
 	stx	<tmp2
 	cmpx	#benchtab+6*NBENCH
 	bne	@pr
-	ldd	<tmp
+	ldd	<tmp		; fields for 256 clears
 	std	<ma
 	ldd	#29868
 	std	<mb
-	jsr	umul16
-	TXT	0,9
+	jsr	umul16		; x 29868 / 256 = cycles per clear: mr's middle
+	TXT	0,9		; 2 bytes are the product >> 8
 	ldy	#t_m1c
 	jsr	prt
 	ldd	<mr+1
@@ -309,6 +329,13 @@ t_m2k	fcc	/ARROWS:TURN, A:SPIN, Z:ZOOM/
 t_m2l	fcc	/O:OBJ, H:HELP, BREAK:MENU/
 	fcb	0
 
+; Objects. Per frame: clear (the whole box, or only the rows drawn in
+; this buffer last time), turn (spin or arrows), build the matrix and
+; the product table, run the object's compiled vertex code to get the
+; screen positions, find which faces face us, draw the edges, and keep
+; the rows used for the next band erase of this buffer.
+; bar calls mark the stages for the raster bars (key R): blue clear,
+; red maths, green lines, white text.
 m2	jsr	enterdb
 	jsr	zsetup		; this zoom's box, fenced in all three buffers
 	jsr	setobj
@@ -323,7 +350,7 @@ m2	jsr	enterdb
 	bra	@er
 @band	ldb	<back
 	lslb
-	ldx	#bbox
+	ldx	#bbox		; rows drawn into this buffer last time
 	abx
 	lda	,x
 	ldb	1,x
@@ -332,29 +359,29 @@ m2	jsr	enterdb
 	jsr	bar
 	tst	<spin
 	beq	@hand
-	lda	<anga
+	lda	<anga		; spinning by itself: 2 and 1 steps a frame
 	adda	#2
 	sta	<anga
 	inc	<angb
-@hand	jsr	steer
-	jsr	buildmat
-	jsr	buildp
-	ldu	#ptab+72
-	ldx	#recip8+128
-	ldy	#scr
+@hand	jsr	steer		; arrows (stop the spin)
+	jsr	buildmat	; rotation matrix from the angles
+	jsr	buildp		; matrix x the object's values (this zoom)
+	ldu	#ptab+72	; registers the compiled vertex code expects:
+	ldx	#recip8+128	; U = products, X = reciprocal table (signed
+	ldy	#scr		; index), Y = where the screen x,y pairs go
 	jsr	[oxf]
 	lda	#$12
 	jsr	bar
-	jsr	vbox
+	jsr	vbox		; rows used, for the next band erase
 	tst	<hidden
 	beq	@nv
-	jsr	faces
+	jsr	faces		; which faces face us
 @nv	jsr	edges
 	ldb	<back
 	lslb
 	ldx	#bbox
 	abx
-	ldd	<ymin
+	ldd	<ymin		; this buffer now has rows ymin-ymax drawn
 	std	,x
 	lda	#$3F
 	jsr	bar
@@ -476,6 +503,8 @@ m2	jsr	enterdb
 	jmp	@lp
 
 ; arrows turn the object; steering stops the automatic spin
+; Uses keys[] (held), not press[], so a held arrow keeps turning.
+; B counts arrows down; if any, the spin stops.
 STEP	equ	3
 steer	clrb
 	lda	<keys+5
@@ -516,6 +545,9 @@ steer	clrb
 @n	rts
 
 ; rows used by this frame's object: min and max of the vertices' y
+; scr holds x,y pairs, so the y values are every second byte from scr+1.
+; Edges are straight lines between vertices, so the vertices' rows
+; bound every pixel drawn.
 vbox	ldx	#scr+1
 	lda	#$FF
 	clrb
@@ -534,6 +566,10 @@ vbox	ldx	#scr+1
 	std	<ymin
 	rts
 
+; pointers for the current object, from objtab (generated):
+; +0 value tables (one per zoom, onval bytes each), +2 compiled vertex
+; code, +4 edges, +6 faces, +8 counts (values, faces, vertices),
+; +12 the name, padded with spaces, ending with a 0 byte
 setobj	ldx	#objtab
 	ldb	<objn
 	lslb
@@ -562,6 +598,11 @@ setobj	ldx	#objtab
 	rts
 
 ; rotation matrix Rx(b)*Ry(a), signed 1.7 entries
+; Turn about the upright axis by anga, then tip by angb:
+;   [ ca      0    sa    ]
+;   [ sb*sa   cb  -sb*ca ]
+;   [-cb*sa   sb   cb*ca ]
+; Products of two 1.7 values are 2.14; ASLB/ROLA and taking A gives 1.7.
 buildmat
 	lda	<anga
 	jsr	sincos
@@ -613,6 +654,10 @@ buildmat
 	rts
 
 ; product table: ptab[m*8+v] = mat[m] * vals[v]
+; This is the only multiplying the objects do per frame: 9 x (number of
+; distinct coordinate values), e.g. 18 for the cube. The compiled vertex
+; code then turns every vertex with additions from this table only.
+; Rows are 16 bytes apart (up to 8 values of 2 bytes).
 buildp	ldy	#ptab
 	ldx	#mat
 @m	lda	,x+
@@ -634,6 +679,10 @@ buildp	ldy	#ptab
 	rts
 
 ; back-face test per face: visible if screen cross product > 0
+; Each face lists three of its corners in order (offsets into scr). The
+; z part of the cross product of two edges on screen says which way the
+; face winds: one way = facing us. Edges are halved first so the
+; products fit smul8's 8-bit inputs. vis[face] = 1 if visible.
 faces	ldy	<ofac
 	ldu	#vis
 	lda	<onfac
@@ -690,7 +739,7 @@ faces	ldy	<ofac
 	jsr	smul8
 	std	<mvd
 	ldd	<tmp
-	subd	<mvd
+	subd	<mvd		; e1x*e2y - e1y*e2x
 	bgt	@vis
 	clr	,u+
 	bra	@nx
@@ -702,6 +751,9 @@ faces	ldy	<ofac
 	rts
 
 ; draw the object's edges (all, or only those next to a visible face)
+; Each edge: two vertex offsets into scr, then its two faces. With hidden
+; lines removed, an edge is drawn if either face is visible (exact for
+; convex objects like these). $FF ends the list.
 edges	ldy	<oedg
 @e	lda	,y
 	cmpa	#$FF
@@ -761,8 +813,12 @@ gcen	anda	#$FC
 	addd	#32*16
 	rts
 
+; grid mode movement, once a frame: if no step or turn is under way,
+; start one from the arrow held (a step only if the cell it leads to is
+; open), as a per-frame change of x, z and yaw (gdx, gdz, gdy) for
+; GSTEPS frames; then apply this frame's share.
 gridcam	tst	<ganim
-	bne	@go
+	bne	@go		; a step or turn is under way
 	clr	<gdy
 	ldd	#0
 	std	<gdx
@@ -839,12 +895,22 @@ gridcam	tst	<ganim
 	rts
 
 ; direction records: ddi,ddj, ai,aj, bi,bj, ti,tj, axis(0=i,1=j), sign
+; One per side of a cell (east, west, north, south):
+;   ddi,ddj  the neighbouring cell across that side
+;   ai,aj / bi,bj  the side's two lattice corners, relative to the cell
+;   ti,tj  the cells next to each end, for the corner flags (dowall)
+;   axis, sign  which way the side faces: visit draws a side only if
+;               the camera is on the side it faces (i >= camera's i ...)
 dirtab	fcb	1,0,1,0,1,1,0,1,0,1		; east  +x
 	fcb	-1,0,0,0,0,1,0,1,0,-1	; west  -x
 	fcb	0,1,0,1,1,1,1,0,1,1		; north +z
 	fcb	0,-1,0,0,1,0,1,0,1,-1	; south -z
 DIREND	equ	*
 
+; Maze. Per frame: clear the 3D rows, set up the camera (campre), check
+; for a grid pose (gclass), then draw everything visible by walking the
+; portals from the camera's cell with the whole width as the window
+; (visit, recursive). Then text if needed, and the keys and movement.
 m3	jsr	enterdb
 	lda	#8		; fence on rows 8 and 183
 	ldb	#183
@@ -867,16 +933,16 @@ m3	jsr	enterdb
 	jsr	clearband
 	lda	#$24
 	jsr	bar
-	jsr	campre
-	jsr	gclass
-	lda	<ci
+	jsr	campre	; trig, camera cell, lattice origin and tables
+	jsr	gclass		; a grid pose? then use the pose tables
+	lda	<ci		; start in the camera's own cell ...
 	sta	<vi
 	lda	<cj
 	sta	<vj
-	clr	<wl
+	clr	<wl		; ... seeing the whole width (columns 0-255) ...
 	lda	#255
 	sta	<wr
-	clr	<dep
+	clr	<dep		; ... at depth 0
 	jsr	visit
 	lda	#$3F
 	jsr	bar
@@ -928,11 +994,11 @@ m3	jsr	enterdb
 @ng	lda	<press+6
 	bita	#$04		; 'V': view depth 7, 5, 4, 3
 	beq	@nv
-	ldx	#@dt
+	ldx	#@dt		; find the depth now in use ...
 @d	lda	,x+
 	cmpa	<maxd
 	bne	@d
-	lda	,x
+	lda	,x		; ... and take the next one
 	sta	<maxd
 	lda	<nbuf
 	sta	<txtd
@@ -948,6 +1014,14 @@ m3	jsr	enterdb
 @nm	jmp	@lp
 
 ; per-frame camera set-up: trig, camera cell, lattice origin and tables
+; The map is a 16 x 16 grid of 64-unit cells. Camera space has the
+; camera at (0,0) looking along +Z. Because the camera only turns about
+; the upright axis, every lattice point (cell corner) i,j cells away is
+; at  origin + i*U + j*V  where U and V are one cell along each map axis,
+; turned. tabC/tabS hold the multiples of 8*cos and 8*sin for -7..+8
+; cells, so getpt can make any corner with four additions and no
+; multiplication. X0, Z0 is the camera-space position of the corner of
+; the camera's own cell. Positions are 12.4 fixed point (units x 16).
 campre	lda	<yaw
 	jsr	sincos
 	ldd	<pxf
@@ -959,11 +1033,11 @@ campre	lda	<yaw
 	rorb
 	lsra
 	rorb
-	std	<camx
+	std	<camx		; whole units
 	andb	#63
-	stb	<ti		; fx
+	stb	<ti		; fx: position inside the cell, 0-63
 	ldd	<camx
-	jsr	shr6
+	jsr	shr6		; / 64: the cell
 	stb	<ci
 	ldd	<pzf
 	lsra
@@ -1020,6 +1094,8 @@ campre	lda	<yaw
 	bsr	filltab
 	ldb	<sn
 	ldx	#tabS
+; table at X of (k-7) * 8 * B for k = 0-15 (B signed 1.7, so 8 * B is
+; one 64-unit cell in 12.4 units: 64 * 16 / 128 = 8)
 filltab	sex
 	aslb
 	rola
@@ -1027,10 +1103,10 @@ filltab	sex
 	rola
 	aslb
 	rola
-	std	<tmp
+	std	<tmp		; 8 * B
 	lda	#16
 	sta	<dcnt
-	ldd	#0
+	ldd	#0		; start at -7 * 8B
 	subd	<tmp
 	subd	<tmp
 	subd	<tmp
@@ -1044,6 +1120,7 @@ filltab	sex
 	bne	@l
 	rts
 
+; D >> 6 (unsigned)
 shr6	lsra
 	rorb
 	lsra
@@ -1090,6 +1167,11 @@ gcanon	fdb	(8*64+32)*16,(8*64+32)*16	; x, z (12.4); yaw below
 	fcb	0
 NGPOSE	equ	7
 ; build the tables (at start-up, after the CPU is known)
+; For each of the 7 poses: put the camera there (gcanon), run campre,
+; and store every one of the 16 x 16 lattice points with its projection.
+; Built with the same getpc and projc the program uses for every frame,
+; on this CPU, so the stored answers are exactly what they would compute.
+; 8 bytes x 256 points = 2K per pose, at GTAB + pose * $800.
 gbuild	clra
 @p	pshs	a
 	ldb	#5
@@ -1150,6 +1232,11 @@ gbuild	clra
 	rts
 
 ; classify this frame's pose (after campre: ti, tj = fraction in cell)
+; In a table pose only if: grid mode is on, the tables are built, x and
+; z are whole units, and yaw is a multiple of 16; then the position in
+; the cell must be the centre (turned poses 1-3) or the centre across
+; and 1-3 quarter steps along (poses 4-6). If the pose changed since
+; last frame, gpatch re-points the calls. gtab = 0 means "compute".
 gclass	clr	<gpa		; no looked-up points yet
 	clr	<gpa+1
 	clr	<gpb
@@ -1240,6 +1327,10 @@ gclass	clr	<gpa		; no looked-up points yet
 @al	fcb	0,1,0,1		; facing +z, +x, -z, -x: along is z (0) or x (1)
 
 ; point the getpt / projx calls at the table versions (gtab) or back
+; Self-modifying: gps1-2 and pjs1-5 are labels on "JSR getpt" and
+; "JSR projx" instructions in the renderer, and this rewrites their
+; target addresses (the 2 bytes after the JSR opcode). Changing the
+; calls once per pose change is cheaper than testing on every call.
 gpsite	fdb	gps1,gps2
 pjsite	fdb	pjs1,pjs2,pjs3,pjs4,pjs5
 gproc	fdb	getpc,gt0,gt1,gt2,gt3,gt2h,gt3h
@@ -1298,10 +1389,10 @@ gt3h	cmpa	#15
 	decb
 gt0	lslb			; entry = base + u * 128 + v * 8
 	lslb
-	lslb
-	lsra
+	lslb			; B = v * 8 (v < 16: fits)
+	lsra			; A = u / 2, u's low bit into carry ...
 	bcc	@e
-	orb	#$80
+	orb	#$80		; ... which is the 128 of u * 128
 @e	adda	<gpbase
 	tfr	d,x
 	ldd	,x
@@ -1315,6 +1406,8 @@ gt0	lslb			; entry = base + u * 128 + v * 8
 
 ; projx from the table when X, Z is exactly a looked-up point. The
 ; first end of an edge was looked up first, so it is usually in gpb.
+; In: D = X, tmp = Z (as projx). Out: D = screen x, mb = RZ. A clipped
+; end has a different X, Z, so it misses and is computed by projc.
 gtpj	ldx	<gpb
 	beq	@b
 	cmpd	,x
@@ -1336,8 +1429,12 @@ gtpj	ldx	<gpb
 @no	jmp	projc
 
 ; lattice point: A = di+7, B = dj+7 (0..15) -> ptx, ptz
+; di, dj = cells from the camera's cell (-7..+8). Camera space:
+;   X = X0 + di*8C - dj*8S,   Z = Z0 + di*8S + dj*8C
+; (four table look-ups and additions). getpt is the name the renderer
+; calls; in grid poses gpatch points those calls at gt0-gt3h instead.
 getpt
-getpc	lsla
+getpc	lsla			; table entries are 2 bytes
 	lslb
 	sta	<ti
 	stb	<tj
@@ -1364,6 +1461,8 @@ getpc	lsla
 	rts
 
 ; A = i, B = j -> A = 1 if solid (outside the map counts as solid)
+; maze (generated) is 16 rows of 16 bytes, row j, column i: 0 open,
+; 1 wall. Unsigned compares also catch "negative" i, j (>= 128).
 cellat	cmpa	#16
 	bhs	@s
 	cmpb	#16
@@ -1380,6 +1479,8 @@ cellat	cmpa	#16
 	rts
 
 ; edge end points of direction record U for cell (vi,vj) -> pa, pb
+; The side's two corners (record's ai,aj and bi,bj), as lattice points
+; relative to the camera's cell (+7 to index the tables).
 edgepts	lda	<vi
 	adda	2,u
 	suba	<ci
@@ -1410,6 +1511,15 @@ gps2	jsr	getpt
 	rts
 
 ; portal renderer: visit cell (vi,vj) seen through window wl..wr
+; The window is the range of screen columns through which this cell can
+; be seen (at first the whole screen). For each of the cell's four
+; sides (dirtab) that faces the camera:
+;   - next cell solid: draw that wall, clipped to the window (dowall);
+;   - next cell open: narrow the window to the opening and visit the
+;     next cell through it (doport), unless the view depth is reached.
+; Nothing behind a wall is ever looked at, and walls drawn through
+; nested windows can't overlap, so no sorting or depth buffer is needed.
+; Recursive: doport saves and restores vi, vj, wl, wr, dep and dirp.
 visit	ldu	#dirtab
 @d	stu	<dirp
 	lda	8,u
@@ -1427,7 +1537,7 @@ visit	ldu	#dirtab
 	bra	@ok
 @le	cmpa	,s+
 	bhi	@next		; need cell <= camera
-@ok	lda	<vi
+@ok	lda	<vi		; the cell across this side
 	adda	,u
 	sta	<ni
 	ldb	<vj
@@ -1436,9 +1546,9 @@ visit	ldu	#dirtab
 	jsr	cellat
 	tsta
 	beq	@port
-	jsr	dowall
+	jsr	dowall		; solid: a wall
 	bra	@next
-@port	lda	<dep
+@port	lda	<dep		; open: look through, if not too deep
 	cmpa	<maxd
 	bhs	@next
 	jsr	doport
@@ -1449,6 +1559,11 @@ visit	ldu	#dirtab
 	rts
 
 ; wall between (vi,vj) and solid (ni,nj)
+; First the corner flags for the wall's two ends: a vertical corner line
+; is drawn at an end only where the wall changes direction. If the cell
+; beyond that end is solid and the cell beside it on our side is open,
+; the wall carries straight on there, so no line (cornerf). Then the
+; ends (edgepts) and the drawing (wall).
 dowall	ldu	<dirp
 	lda	<ni
 	suba	6,u
@@ -1494,6 +1609,9 @@ cornerf	tsta
 	rts
 
 ; near clip of segment pa-pb against Z = <md (threshold in tmp2)
+; An end closer than the threshold is moved along the segment to the
+; threshold depth (similar triangles: X moves by dX * dZ needed / dZ),
+; so the projection never divides by a tiny or negative depth.
 ; returns A = 0 none clipped, 1 a clipped, 2 b clipped, 3 both behind
 nclip	ldd	<paz
 	cmpd	<tmp2
@@ -1543,6 +1661,12 @@ nclip	ldd	<paz
 	rts
 
 ; project: D = X, tmp = Z -> D = screen x (16 bit), mb = RZ
+; RZ = rztab[Z >> 3] = 131072 / (Z / 8) (capped): a reciprocal of the
+; depth, so projecting is a multiply (v_proj) rather than a divide.
+; Screen x = 128 + X * RZ >> 13. The result is 16 bits because points
+; off the sides of the screen give x < 0 or > 255; clipping handles it.
+; RZ >> 4 is also the wall's half-height in pixels at that depth (walls
+; are as far above the eye as below it, so one number gives both).
 projx
 projc	pshs	d
 	ldd	<tmp
@@ -1593,6 +1717,14 @@ pjs1	jsr	projx
 @x	rts
 
 ; draw a wall face pa-pb inside window wl..wr
+; 1. Ends nearer than ZNEAR are clipped to it (nclip); if a corner end
+;    is that near, its corner line is drawn full height (nearcorner).
+; 2. Project both ends: screen x (sxa, sxb) and half-height (ta, tb).
+; 3. Order them left to right, then clip to the window: an end moved to
+;    wl or wr gets its height interpolated, and loses its corner line
+;    (cla/clb: the corner is outside the window).
+; 4. Draw the top and bottom lines (96 - t and 96 + t: the eye is half
+;    way up the wall, row 96), then the corner lines that are wanted.
 wall	clr	<cla
 	clr	<clb
 	ldd	<paz
@@ -1761,6 +1893,12 @@ shr4	lsra
 	rts
 
 ; portal to (ni,nj): narrow the window, then recurse
+; The opening's ends are near-clipped (at ZPORT, much nearer than walls:
+; an opening right beside the camera must still be looked through) and
+; projected; the new window is the part of the current one between
+; them. If that is empty, the cell beyond can't be seen. Otherwise this
+; cell's state is pushed, the next cell visited one level deeper, and
+; the state pulled back.
 doport	ldu	<dirp
 	jsr	edgepts
 	ldd	#ZPORT
@@ -1837,6 +1975,10 @@ pjs5	jsr	projx
 @x	rts
 
 ; camera movement with collision (12 unit radius)
+; Smooth mode. Arrows held (keys[]): LEFT/RIGHT turn 3 steps a frame;
+; UP/DOWN move along the facing by sin and cos >> 2 in 12.4 units, up to
+; about 2 units a frame. x and z are tried separately (tryx, tryz), so the
+; camera slides along a wall instead of stopping dead.
 movecam	lda	<keys+5
 	bita	#$08		; LEFT
 	beq	@r
@@ -1896,6 +2038,8 @@ movecam	lda	<keys+5
 	jmp	tryz
 
 ; try moving x by mvd (12.4)
+; Allowed if the cell 12 units ahead in x is open at both z +-11 (the
+; camera's width); otherwise x stays.
 tryx	ldd	<pxf
 	addd	<mvd
 	std	<tmp
@@ -1923,6 +2067,7 @@ tryx	ldd	<pxf
 	std	<pxf
 @x	rts
 
+; the same for z
 tryz	ldd	<pzf
 	addd	<mvd
 	std	<tmp
@@ -1953,15 +2098,19 @@ tryz	ldd	<pzf
 @x	rts
 
 ; ---------------------------------------------------------------- RAM
-ptab	rmb	144
-scr	rmb	64
-vis	rmb	32
-tabC	rmb	32
-tabS	rmb	32
+ptab	rmb	144		; objects: matrix x values, 9 rows of 8 words
+scr	rmb	64		; objects: screen x,y of each vertex (up to 32)
+vis	rmb	32		; objects: 1 per face if it faces us
+tabC	rmb	32		; maze: (k-7) * 8cos, k = 0-15 (campre)
+tabS	rmb	32		; maze: (k-7) * 8sin
 
 ; =========================================================== mode 4
 ; Help: the keys of the demo it was opened from (H or ENTER). Any key,
 ; BREAK included, goes back to that demo.
+; The page is drawn once into buffer 0 (on show), then it waits for any
+; key: the whole of press[] is checked. Going back sets <mode> to the
+; demo, which then starts as from the menu (its settings are kept);
+; the line test shows its last results instead of running again.
 m4	jsr	enterdb
 	lda	#BLKA
 	sta	$FFA3
