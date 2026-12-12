@@ -7,6 +7,8 @@ All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 - **Help on H or ENTER** in each demo, instead of K. Any key, BREAK included, goes back to the demo.
 - **Help pages list every key** that works in that demo, now including C (line colour), 1 2 3 (another demo) and BREAK (main menu).
 - **W** switches the objects between wireframe and hidden lines (was H).
+- **Fix:** the wireframe could never be turned on. The setting starts at 1 and the key flipped all its bits, giving $FE, which still meant hidden lines removed. The test scripts set it to $FF and so hid the bug; they now set 1. Found on the real machine.
+- The objects' status line says `WIRE ON` / `WIRE OFF` instead of `HID ON` / `HID OFF`.
 - Each demo's screen says `H HELP`; the menu says `IN A DEMO, H OR ENTER SHOWS HELP`.
 - Tested in XRoar by setting key bits: H, ENTER, BREAK on the help page, W, and C (colours) in the menu, objects and maze. Not yet pressed by hand.
 - Timings identical to v0.7.0. Pictures re-taken.

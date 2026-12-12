@@ -291,7 +291,7 @@ t_full	fcc	/FULL /
 	fcb	0
 t_band	fcc	/BAND /
 	fcb	0
-t_hid	fcc	/ HID /
+t_hid	fcc	/ WIRE /
 	fcb	0
 t_on	fcc	/ON /
 	fcb	0
@@ -374,10 +374,10 @@ m2	jsr	enterdb
 @e1	jsr	prt
 	ldy	#t_hid
 	jsr	prt
-	ldy	#t_off
+	ldy	#t_on		; WIRE ON when hidden lines are not removed
 	tst	<hidden
 	beq	@h1
-	ldy	#t_on
+	ldy	#t_off
 @h1	jsr	prt
 	ldy	#t_spn
 	jsr	prt
@@ -418,7 +418,9 @@ m2	jsr	enterdb
 @k2	lda	<press+7
 	bita	#$04		; 'W': wireframe or hidden lines removed
 	beq	@k3
-	com	<hidden
+	lda	<hidden		; 0 <-> 1 (COM would turn 1 into $FE, still on)
+	eora	#1
+	sta	<hidden
 	lda	<nbuf
 	sta	<txtd
 @k3	jsr	keyT

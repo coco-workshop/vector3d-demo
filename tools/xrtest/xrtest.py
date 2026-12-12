@@ -189,7 +189,7 @@ class Demo:
         put = lambda a, v: r.cmd('M%x,1:%02x' % (a, v & 255))
         put(S['mode'], m)
         if o is not None:
-            put(S['objn'], o); put(S['erase'], 255 if e else 0); put(S['hidden'], 255 if h else 0)
+            put(S['objn'], o); put(S['erase'], 255 if e else 0); put(S['hidden'], 1 if h else 0)
         put(S['bench'], 0)
         if nbuf is not None:
             put(S['nbuf'], nbuf)
