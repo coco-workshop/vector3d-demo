@@ -40,7 +40,7 @@ The frame rate can be left free or fixed at 60, 30, 20 or 15 frames a second (F)
    - **A real drive:** write it to a 35-track disk.
 3. Type `LOADM"VECTOR3D"`. It starts by itself, at the main menu.
 
-It has been tried in XRoar on a 6809 and on a 6309, and earlier versions (up to v0.6.0) by hand on an original Tandy CoCo 3 with a GIME87 and a 6309. v1.0.0's test builds, up to the one before the speed change, were run by hand on the same machine: everything worked, with no blinking in the maze; no figures were taken. The final v1.0.0 build has been run only in XRoar so far. VCC, a CoCoSDC and a CoCo 3 with a 6809 haven't been tried yet.
+It has been tried in XRoar on a 6809 and on a 6309, and earlier versions (up to v0.6.0) by hand on an original Tandy CoCo 3 with a GIME87 and a 6309. v1.0.0, its test builds and the final build, was run by hand on the same machine: everything worked, with no blinking in the maze and the same speeds at every setting; no figures were taken. VCC, a CoCoSDC and a CoCo 3 with a 6809 haven't been tried yet.
 
 [release/VECTOR3D.BIN](release/VECTOR3D.BIN) is the same program on its own, for tools that load a binary directly.
 

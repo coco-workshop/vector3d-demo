@@ -33,7 +33,7 @@ The first major version. v0.8.0 was never released; its changes are listed here 
 - `run.py corners` counts corner overshoots and gaps over every grid pose; `run.py rates` checks fixed frame rates with the text at the slowest and random grid poses; `run.py speed` checks that motion per field of time is the same at every buffer and rate setting.
 - **Fix:** the line-test pictures had been blank since v0.6.0: the scripts took the picture before the test's 256 screen clears had finished. They now wait for it to finish.
 - All results re-measured for v1.0.0 (see docs/TECHNICAL.md), all pictures re-taken, a new one of zoom 3.
-- Tested in XRoar: in every frame tested, every fence dot is there and nothing is drawn outside the box or the maze's rows (1,536 object frames per zoom per CPU; 10,228 maze frames per CPU); band and full erase give the same pictures; Z, H, ENTER, W and C by setting their bits in the key table. Daniel ran the test builds up to the compass on his CoCo 3 (6309) by hand, with no faults; the final build, with the speed change, hasn't been run on real hardware yet.
+- Tested in XRoar: in every frame tested, every fence dot is there and nothing is drawn outside the box or the maze's rows (1,536 object frames per zoom per CPU; 10,228 maze frames per CPU); band and full erase give the same pictures; Z, H, ENTER, W and C by setting their bits in the key table. Daniel ran the test builds and the final build on his CoCo 3 (6309) by hand, with no faults; no figures were taken there.
 
 ## v0.7.0 - 2026-12-12
 
