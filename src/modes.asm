@@ -64,7 +64,7 @@ t_ob	fcc	/B   RASTER BARS/
 	fcb	0
 t_of	fcc	/F   FRAME RATE/
 	fcb	0
-t_okk	fcc	/IN A DEMO, K SHOWS ITS KEYS/
+t_okk	fcc	/IN A DEMO, H OR ENTER SHOWS HELP/
 	fcb	0
 t_ok	fcc	/BREAK GOES BACK TO THIS MENU/
 	fcb	0
@@ -138,7 +138,7 @@ t_m1n	fcc	/64 PASSES X 32 LINES PER SET/
 	fcb	0
 t_m1n2	fcc	/CYC.PX INCLUDES PER-LINE SETUP/
 	fcb	0
-t_keys	fcc	/SPACE RUN AGAIN  K KEYS/
+t_keys	fcc	/SPACE RUN AGAIN  H HELP/
 	fcb	0
 t_m1k	fcc	/BREAK MENU/
 	fcb	0
@@ -305,7 +305,7 @@ t_hand	fcc	/HAND/
 	fcb	0
 t_m2k	fcc	/ARROWS TURN  A SPIN  D BUFFERS/
 	fcb	0
-t_m2l	fcc	/SPC OBJ  K KEYS  BREAK MENU/
+t_m2l	fcc	/SPC OBJ  H HELP  BREAK MENU/
 	fcb	0
 
 m2	jsr	enterdb
@@ -415,8 +415,8 @@ m2	jsr	enterdb
 	com	<erase
 	lda	<nbuf
 	sta	<txtd
-@k2	lda	<press+0
-	bita	#$02		; 'H'
+@k2	lda	<press+7
+	bita	#$04		; 'W': wireframe or hidden lines removed
 	beq	@k3
 	com	<hidden
 	lda	<nbuf
@@ -1914,8 +1914,8 @@ tabC	rmb	32
 tabS	rmb	32
 
 ; =========================================================== mode 4
-; Help: the keys of the demo it was opened from (K). Any key goes back
-; to that demo, BREAK to the menu.
+; Help: the keys of the demo it was opened from (H or ENTER). Any key,
+; BREAK included, goes back to that demo.
 m4	jsr	enterdb
 	lda	#BLKA
 	sta	$FFA3
@@ -1934,12 +1934,7 @@ m4	jsr	enterdb
 	jsr	prt
 	bra	@r
 @w	jsr	scankeys
-	lda	<press+2
-	bita	#$40		; BREAK: the menu
-	beq	@a
-	clr	<mode
-	jmp	mainlp
-@a	ldx	#press		; any other key: back
+	ldx	#press		; any key: back
 	ldb	#8
 @o	lda	,x+
 	bne	@b

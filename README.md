@@ -16,7 +16,7 @@ It runs on any CoCo 3 with 128K or more, on a 6809 or a 6309. A 6309 is found by
 | ![A cube](docs/images/cube.png) | ![The maze](docs/images/maze.png) |
 | ![A dodecahedron, hidden lines removed](docs/images/dodeca.png) | ![The same, as a wireframe](docs/images/dodeca-wire.png) |
 | ![The maze in grid mode, 4 cells deep, fixed at 20 frames a second](docs/images/grid.png) | ![The P profile of the cube](docs/images/profile.png) |
-| ![The objects demo's key page (K)](docs/images/help.png) | |
+| ![The objects demo's help page (H)](docs/images/help.png) | |
 
 ## What's in it
 
@@ -50,7 +50,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 
 | Key | Where | What it does |
 |---|---|---|
-| `K` | each demo | a page listing that demo's keys and what they do; any key goes back, BREAK to the menu |
+| `H` or `ENTER` | each demo | a help page listing that demo's keys and what they do; any key goes back to the demo |
 | `1` `2` `3` | anywhere | line test, objects, maze |
 | `BREAK` | anywhere | back to the main menu (`Esc` in XRoar) |
 | `C` | anywhere | change the line colour (green, white, yellow, cyan) |
@@ -61,7 +61,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 | `Space` | line test | run it again |
 | `Space` | objects | next object |
 | `E` | objects | erase by clearing the whole picture area, or only the rows drawn last time |
-| `H` | objects | hidden lines removed, or a wireframe |
+| `W` | objects | wireframe, or hidden lines removed |
 | arrows | objects | turn the object (left and right spin it, up and down tip it); this stops the automatic spin |
 | `A` | objects | automatic spin on or off |
 | arrows | maze | walk and turn; in grid mode, step one cell or turn 90° (4 frames each) |

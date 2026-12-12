@@ -348,8 +348,8 @@ globkeys
 @set	sta	<mode
 	andcc	#$FB		; Z clear = mode changed
 	rts
-@c	lda	<press+3
-	bita	#$02		; 'K': this demo's keys
+@c	lda	<press+0
+	bita	#$42		; 'H' or ENTER: this demo's help page
 	beq	@c2
 	lda	<mode
 	beq	@c2
@@ -603,7 +603,7 @@ t_mt	fcc	/T/
 	fcb	0
 t_mk	fcc	/ CYC V/
 	fcb	0
-t_mk2	fcc	/ K KEYS BREAK MENU/
+t_mk2	fcc	/ H HELP BREAK MENU/
 	fcb	0
 mzline	ldx	#BUF+23*256
 	tst	<pdone
@@ -619,7 +619,7 @@ mzline	ldx	#BUF+23*256
 	jsr	fmt32
 	puls	x
 	jsr	prt
-	ldy	#t_mk		; " CYC V7 K KEYS BREAK MENU": V = view depth
+	ldy	#t_mk		; " CYC V7 H HELP BREAK MENU": V = view depth
 	jsr	prt
 	lda	<maxd
 	adda	#'0'
@@ -1359,7 +1359,7 @@ ENDCODE	equ	*
 HELPLD	equ	$6000
 HELPRUN	equ	$B800
 	org	HELPLD
-; help pages (key K in each demo): row, text, 0 ... $FF
+; help pages (H or ENTER in each demo): row, text, 0 ... $FF
 ; 32 characters a row at most; row 23 is the same on every page
 hp1
 	fcb	0
@@ -1384,7 +1384,7 @@ hp1
 	fcc	"B      RASTER BARS IN THE BORDER"
 	fcb	0
 	fcb	23
-	fcc	"ANY KEY: BACK      BREAK: MENU"
+	fcc	"PRESS ANY KEY TO GO BACK"
 	fcb	0
 	fcb	$FF
 hp2
@@ -1407,7 +1407,7 @@ hp2
 	fcc	"A      AUTOMATIC SPIN ON/OFF"
 	fcb	0
 	fcb	7
-	fcc	"H      HIDDEN LINES / WIREFRAME"
+	fcc	"W      WIREFRAME / HIDDEN LINES"
 	fcb	0
 	fcb	8
 	fcc	"E      ERASE THE WHOLE AREA OR"
@@ -1440,7 +1440,7 @@ hp2
 	fcc	"B      RASTER BARS IN THE BORDER"
 	fcb	0
 	fcb	23
-	fcc	"ANY KEY: BACK      BREAK: MENU"
+	fcc	"PRESS ANY KEY TO GO BACK"
 	fcb	0
 	fcb	$FF
 hp3
@@ -1490,7 +1490,7 @@ hp3
 	fcc	"B      RASTER BARS IN THE BORDER"
 	fcb	0
 	fcb	23
-	fcc	"ANY KEY: BACK      BREAK: MENU"
+	fcc	"PRESS ANY KEY TO GO BACK"
 	fcb	0
 	fcb	$FF
 helpend	equ	*
