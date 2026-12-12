@@ -13,30 +13,32 @@ enterdb
 	ldd	#0
 	std	<fcyc
 	std	<fcyc+2
-@w	tst	<flip
-	bne	@w
-	lda	#BLKA
-	sta	$FFA3
+@w	tst	<pend
+	bpl	@w
+	lda	#BLKA+2
+@c	sta	$FFA3
+	pshs	a
 	jsr	clearall
-	lda	#BLKA+1
-	sta	$FFA3
-	jsr	clearall
+	puls	a
+	deca
+	cmpa	#BLKA
+	bhs	@c
 	ldd	#$C000
 	sta	$FF9D
 	stb	$FF9E
+	clr	<shown
 	lda	#1
 	sta	<back
-	lda	#$FF
-	sta	<bbox
-	sta	<bbox+2
-	clr	<bbox+1
-	clr	<bbox+3
+	ldd	#$FF00
+	std	<bbox
+	std	<bbox+2
+	std	<bbox+4
 	clr	<frames
 	ldd	<tick
 	std	<ftick
 	clr	<fps10
 	clr	<fps10+1
-	lda	#2
+	lda	<nbuf
 	sta	<txtd
 	rts
 
@@ -276,7 +278,7 @@ t_auto	fcc	/AUTO/
 	fcb	0
 t_hand	fcc	/HAND/
 	fcb	0
-t_m2k	fcc	/ARROWS TURN  A AUTO-SPIN/
+t_m2k	fcc	/ARROWS TURN  A SPIN  D BUFFERS/
 	fcb	0
 t_m2l	fcc	/SPC OBJ E H T  BREAK MENU/
 	fcb	0
@@ -316,9 +318,7 @@ m2	jsr	enterdb
 	jsr	[oxf]
 	lda	#$12
 	jsr	bar
-	lda	#$FF
-	sta	<ymin
-	clr	<ymax
+	jsr	vbox
 	tst	<hidden
 	beq	@nv
 	jsr	faces
@@ -382,19 +382,19 @@ m2	jsr	enterdb
 	clra
 @k0	sta	<objn
 	jsr	setobj
-	lda	#2
+	lda	<nbuf
 	sta	<txtd
 @k1	lda	<press+5
 	bita	#$01		; 'E'
 	beq	@k2
 	com	<erase
-	lda	#2
+	lda	<nbuf
 	sta	<txtd
 @k2	lda	<press+0
 	bita	#$02		; 'H'
 	beq	@k3
 	com	<hidden
-	lda	#2
+	lda	<nbuf
 	sta	<txtd
 @k3	jsr	keyT
 	beq	@k4
@@ -403,9 +403,11 @@ m2	jsr	enterdb
 	bita	#$01		; 'A'
 	beq	@k5
 	com	<spin
-	lda	#2
+	lda	<nbuf
 	sta	<txtd
-@k5	jmp	@lp
+@k5	jsr	keyD
+	lbne	m2
+	jmp	@lp
 
 ; arrows turn the object; steering stops the automatic spin
 STEP	equ	3
@@ -443,9 +445,28 @@ steer	clrb
 	tst	<spin
 	beq	@n
 	clr	<spin
-	lda	#2
+	lda	<nbuf
 	sta	<txtd
 @n	rts
+
+; rows used by this frame's object: min and max of the vertices' y
+vbox	ldx	#scr+1
+	lda	#$FF
+	clrb
+	pshs	d
+	lda	<onvert
+@l	ldb	,x++
+	cmpb	,s
+	bhs	@a
+	stb	,s
+@a	cmpb	1,s
+	bls	@b
+	stb	1,s
+@b	deca
+	bne	@l
+	puls	d
+	std	<ymin
+	rts
 
 setobj	ldx	#objtab
 	ldb	<objn
@@ -463,6 +484,8 @@ setobj	ldx	#objtab
 	sta	<onval
 	lda	9,x
 	sta	<onfac
+	lda	10,x
+	sta	<onvert
 	leax	12,x
 	stx	<tmp2
 	rts
@@ -696,7 +719,8 @@ m3	jsr	enterdb
 	jsr	keyT
 	beq	@mv
 	jsr	starttime
-@mv	tst	<bench
+@mv	jsr	keyD
+	lbne	m3	tst	<bench
 	bne	@nm
 	jsr	movecam
 @nm	jmp	@lp

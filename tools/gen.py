@@ -272,13 +272,15 @@ fcb_rows("bittab", MASKS)
 # Registers: A = pixel byte being built, B = Bresenham error, X = address.
 # Slot k plots bit k. dy is patched into each SUBB, dx into each ADDB.
 # The slot after the last pixel is patched with JMP lexit (see main.asm).
-for d, step in (("d", 32), ("u", -32)):
+for d, step, dp in (("d", 32, False), ("u", -32, False), ("D", 32, True), ("U", -32, True)):
+    # lower-case: dy/dx patched into the code (long lines)
+    # upper-case: dy/dx read from the direct page (short lines, no patching)
     p = f"s{d}"
     emit(f"{p}slots")
     emit("\tfdb\t" + ",".join(f"{p}{k}" for k in range(8)) + f",{p}be")
     for k in range(8):
         emit(f"{p}{k}\tora\t#${MASKS[k]:02X}")
-        emit("\tsubb\t#0")
+        emit("\tsubb\t<ldyv" if dp else "\tsubb\t#0")
         emit(f"\tbcs\t{p}y{k}")
     emit(f"{p}be\tsta\t,x+")
     emit("\tdec\t<lcnt")
@@ -295,18 +297,23 @@ for d, step in (("d", 32), ("u", -32)):
     emit("\tlda\t,x")
     emit(f"\tbra\t{p}0")
     for k in range(8):
-        emit(f"{p}y{k}\taddb\t#0")
+        emit(f"{p}y{k}\taddb\t<ldxv" if dp else f"{p}y{k}\taddb\t#0")
         emit("\tsta\t,x")
         emit(f"\tleax\t{step},x")
         emit("\tlda\t,x")
         emit(f"\tbra\t{p}{k + 1 if k < 7 else 'be'}")
-    emit(f"{p}patch\tlda\t<ldyv")
-    for k in range(8):
-        emit(f"\tsta\t{p}{k}+3")
-    emit("\tlda\t<ldxv")
-    for k in range(8):
-        emit(f"\tsta\t{p}y{k}+1")
-    emit("\trts")
+    if not dp:
+        # write dy and dx into the code, unless they're already there
+        emit(f"{p}patch\tldd\t<ldxv")
+        emit(f"\tcmpd\t{p}last")
+        emit(f"\tbeq\t{p}same")
+        emit(f"\tstd\t{p}last")
+        for k in range(8):
+            emit(f"\tstb\t{p}{k}+3")
+        for k in range(8):
+            emit(f"\tsta\t{p}y{k}+1")
+        emit(f"{p}same\trts")
+        emit(f"{p}last\tfdb\t0")
 
 # --- steep (y-major) lines, top to bottom, x right (R) or left (L) -----
 # 6809: A scratch, B error, X address, Y row count.
@@ -360,11 +367,17 @@ def lineset(kind, n=32):
             dx, dy = 100, 100 * rng.choice((-1, 1))
         elif kind == "vert":
             dx, dy = 0, 128
+        elif kind == "short":
+            # 4-pixel lines in all eight octants: mostly per-line setup
+            big = 3 * rng.choice((-1, 1))
+            small = rng.randint(-3, 3)
+            dx, dy = (big, small) if rng.random() < 0.5 else (small, big)
         x0 = rng.randint(max(0, -dx), min(255, 255 - dx))
         y0 = rng.randint(max(0, -dy), min(191, 191 - dy))
         ls.append((x0, y0, x0 + dx, y0 + dy))
     return ls
-BENCH = [("SHALLOW", "shallow"), ("STEEP", "steep"), ("DIAG 45", "diag"), ("VERTICAL", "vert")]
+BENCH = [("SHALLOW", "shallow"), ("STEEP", "steep"), ("DIAG 45", "diag"), ("VERTICAL", "vert"),
+         ("SHORT 4", "short")]
 emit("NBENCH\tequ\t%d" % len(BENCH))
 emit("benchtab")
 for name, kind in BENCH:

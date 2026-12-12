@@ -13,7 +13,7 @@
 
 BUF	equ	$6000		; back buffer window
 BUFEND	equ	BUF+6144
-BLKA	equ	$30		; physical block of buffer 0
+BLKA	equ	$30		; physical block of buffer 0 (1 and 2 follow)
 ZNEAR	equ	752		; maze wall near plane (47 units, 12.4 fixed)
 ZPORT	equ	32		; maze portal near plane (2 units)
 MAXD	equ	7		; maze portal recursion depth
@@ -21,8 +21,8 @@ MAXD	equ	7		; maze portal recursion depth
 ; ---------------------------------------------------------------- DP vars
 	org	0
 tick	rmb	2		; 60 Hz field counter (IRQ)
-flip	rmb	1		; 1 = flip requested, IRQ clears
-flipv	rmb	2		; values for $FF9D/$FF9E
+pend	rmb	1		; buffer waiting to be shown ($FF = none)
+shown	rmb	1		; buffer on show
 cpu	rmb	1		; 0 = 6809, 1 = 6309 (native mode)
 back	rmb	1		; buffer currently mapped as back buffer
 mode	rmb	1		; 0 menu, 1 lines, 2 objects, 3 maze
@@ -42,7 +42,7 @@ pptr	rmb	2
 porig	rmb	3
 ymin	rmb	1
 ymax	rmb	1
-bbox	rmb	4		; ymin,ymax drawn into buffer 0 / 1
+bbox	rmb	6		; ymin,ymax drawn into buffers 0, 1, 2
 s8a	rmb	1
 s8b	rmb	1
 ma	rmb	2
@@ -83,6 +83,7 @@ oedg	rmb	2
 ofac	rmb	2
 onval	rmb	1
 onfac	rmb	1
+onvert	rmb	1
 ; maze
 pxf	rmb	2		; camera x, z in 12.4 world units
 pzf	rmb	2
@@ -120,12 +121,14 @@ clb	rmb	1
 nl	rmb	2
 nr	rmb	2
 mvd	rmb	2
+	rmb	5		; spare
 bench	rmb	1		; frames left in an unlocked timing run
 btick	rmb	2
 fcyc	rmb	4		; last timing run: cycles per frame
-res	rmb	8		; line test: ticks per set
+res	rmb	10		; line test: ticks per set
 txtd	rmb	1		; text rows need redrawing in this many buffers
 spin	rmb	1		; objects: $FF = turn by themselves
+nbuf	rmb	1		; 2 or 3 buffers
 DPEND	equ	*
 
 ; ---------------------------------------------------------------- code
@@ -190,19 +193,10 @@ start	orcc	#$50
 	ldd	#$C000		; show buffer 0
 	sta	$FF9D
 	stb	$FF9E
-	lda	#BLKA
-	sta	$FFA3
-	jsr	clearall
-	lda	#BLKA+1
-	sta	$FFA3
-	jsr	clearall
-	lda	#1
-	sta	<back
 	lda	#$FF
-	sta	<bbox
-	sta	<bbox+2
-	clr	<bbox+1
-	clr	<bbox+3
+	sta	<pend
+	lda	#3
+	sta	<nbuf
 ; IRQ: PIA0 field sync (60 Hz). Both the $010C RAM vector and the
 ; $FEF7 secondary vector are pointed at our handler.
 	lda	#$7E
@@ -235,12 +229,16 @@ mainlp	lda	<mode
 
 ; ---------------------------------------------------------------- IRQ
 irq	lda	$FF02
-	lda	<flip
-	beq	@n
-	ldd	<flipv
+	lda	<pend		; a buffer waiting? show it now
+	bmi	@n
+	sta	<shown
+	lsla
+	ldx	#vidtab
+	ldd	a,x
 	sta	$FF9D
 	stb	$FF9E
-	clr	<flip
+	lda	#$FF
+	sta	<pend
 @n	ldd	<tick
 	addd	#1
 	std	<tick
@@ -323,8 +321,11 @@ globkeys
 beginframe
 	tst	<bench
 	bne	@m
-@w	tst	<flip
-	bne	@w
+	lda	<nbuf		; two buffers: wait until the last one is on show
+	cmpa	#3
+	beq	@m
+@w	tst	<pend
+	bpl	@w
 @m	lda	<back
 	adda	#BLKA
 	sta	$FFA3
@@ -332,7 +333,7 @@ beginframe
 	sta	$FF20		; logic analyser marker high: frame work
 	rts
 
-vidtab	fdb	$C000,$C400
+vidtab	fdb	$C000,$C400,$C800
 endframe
 	clr	$FF20		; marker low
 	tst	<bench
@@ -359,22 +360,29 @@ endframe
 	std	<fcyc
 	ldd	<mr+2
 	std	<fcyc+2
-	lda	#2
+	lda	<nbuf
 	sta	<txtd
 	ldd	<tick		; restart the frame-rate window
 	std	<ftick
 	clr	<frames
 @r	rts
-@nb	ldb	<back
-	lslb
-	ldx	#vidtab
-	ldd	b,x
-	std	<flipv
-	lda	#1
-	sta	<flip
+; queue this buffer to be shown at the next field (one can wait at a time)
+@nb
+@w	tst	<pend
+	bpl	@w
+	orcc	#$10
 	lda	<back
-	eora	#1
-	sta	<back
+	sta	<pend
+	ldb	<nbuf
+	cmpb	#3
+	beq	@t
+	eora	#1		; two buffers: the other one
+	bra	@s
+@t	lda	#3		; three: the one neither shown nor waiting
+	suba	<shown
+	suba	<pend
+@s	sta	<back
+	andcc	#$EF
 	clr	$FF9A
 ; frame rate: every 32 frames, fps*10 = 32*59.92*10 / ticks
 	inc	<frames
@@ -393,18 +401,18 @@ endframe
 	jsr	udiv
 	ldd	<mr+2
 	std	<fps10
-	lda	#2
+	lda	<nbuf
 	sta	<txtd
 @x	rts
 
 ; start an unlocked 64-frame timing run (key T)
 NBENCHF	equ	64
 starttime
-@w	tst	<flip
-	bne	@w
+@w	tst	<pend
+	bpl	@w
 	lda	#NBENCHF
 	sta	<bench
-	lda	#2
+	lda	<nbuf
 	sta	<txtd
 	ldd	<tick
 	std	<btick
@@ -483,7 +491,7 @@ timeline
 ; maze bottom row: timing result and keys
 t_mt	fcc	/T/
 	fcb	0
-t_mk	fcc	/ CYC   BREAK MENU/
+t_mk	fcc	/ CYC D BUFS BREAK MENU/
 	fcb	0
 mzline	ldx	#BUF+23*256
 	ldy	#t_mt
@@ -504,6 +512,17 @@ cleartext
 	lda	#176
 	ldb	#191
 	jmp	clearband
+
+; key D: switch between 2 and 3 buffers (Z clear = switched; the mode
+; then starts again, which clears all three buffers)
+keyD	lda	<press+4
+	bita	#$01
+	beq	@x
+	lda	<nbuf
+	eora	#1		; 2 <-> 3
+	sta	<nbuf
+	andcc	#$FB
+@x	rts
 
 ; key T pressed? (Z clear = yes)
 keyT	lda	<press+4
@@ -645,7 +664,16 @@ status	ldx	#BUF
 	ldy	#fpst
 	jsr	prt
 	ldd	<fps10
-	jmp	pdec1
+	jsr	pdec1
+	lda	#' '
+	jsr	pchr
+	lda	<nbuf
+	adda	#'0'
+	jsr	pchr
+	ldy	#t_buf
+	jmp	prt
+t_buf	fcc	/BUF/
+	fcb	0
 
 ; ---------------------------------------------------------------- maths
 ; signed 8x8: A * B -> D
@@ -796,21 +824,9 @@ sincos	ldx	#sintab
 
 ; ---------------------------------------------------------------- lines
 ; Draw (lx0,ly0)-(lx1,ly1). All coordinates must be on screen.
-line	lda	<ly0
-	cmpa	<ymin
-	bhs	@a1
-	sta	<ymin
-@a1	cmpa	<ymax
-	bls	@a2
-	sta	<ymax
-@a2	lda	<ly1
-	cmpa	<ymin
-	bhs	@a3
-	sta	<ymin
-@a3	cmpa	<ymax
-	bls	@a4
-	sta	<ymax
-@a4	ldb	<lx1
+; ldxv and ldyv must stay adjacent (ldd <ldxv in the patch routines).
+SHORTL	equ	48		; shallow lines shorter than this aren't patched
+line	ldb	<lx1
 	subb	<lx0
 	bcc	@a5
 	ldd	<lx0
@@ -826,14 +842,22 @@ line	lda	<ly0
 	sta	<ldyv
 	cmpa	<ldxv
 	bhi	@sR
-	jsr	sdpatch
+	cmpb	#SHORTL
+	bhs	@ld
+	ldu	#sDslots
+	jmp	shcom
+@ld	jsr	sdpatch
 	ldu	#sdslots
 	jmp	shcom
 @up	nega
 	sta	<ldyv
 	cmpa	<ldxv
 	bhi	@sL
-	jsr	supatch
+	cmpb	#SHORTL
+	bhs	@lu
+	ldu	#sUslots
+	jmp	shcom
+@lu	jsr	supatch
 	ldu	#suslots
 	jmp	shcom
 @sR	tst	<ldxv
@@ -891,9 +915,16 @@ addr	pshs	b
 	rts
 
 ; shallow line common setup, U = slot table of the direction
-shcom	lda	<ly0
+shcom	ldx	#rowtab
+	ldb	<ly0
+	abx
+	abx
+	ldx	,x
 	ldb	<lx0
-	bsr	addr
+	lsrb
+	lsrb
+	lsrb
+	abx
 	lda	<lx1
 	lsra
 	lsra
@@ -902,8 +933,8 @@ shcom	lda	<ly0
 	lsrb
 	lsrb
 	lsrb
-	pshs	b
-	suba	,s+
+	stb	<lcnt
+	suba	<lcnt
 	sta	<lcnt
 	ldb	<lx1
 	andb	#7

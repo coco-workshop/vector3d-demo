@@ -2,6 +2,15 @@
 
 All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
+## v0.3.0 - 2026-12-11
+
+The first optimisation pass. Each change was measured on its own, in XRoar; the figures are in docs/TECHNICAL.md.
+
+- **Three buffers:** the next frame starts while the last one waits for the screen. On a 6809 the dodecahedron goes from 29 to about 45 frames a second, and the maze's start view from 15 to 18. D switches back to two buffers, for comparison.
+- **Cheaper lines:** each line costs about 394 cycles to set up on a 6809, down from 510. The bounding box is worked out once per object, not per line. Lines under 48 pixels across aren't patched. And the address is worked out in place.
+- **Line test:** a fifth set of 4-pixel lines, to measure the setup.
+- **Tried and taken out:** caching the maze's projected grid points. It drew the same picture but was slightly slower (about 1%), so it was removed.
+
 ## v0.2.0 - 2026-12-11
 
 - **Main menu:** the program starts at a menu showing the version and the CPU found. 1, 2 and 3 open the demos; BREAK comes back to it from any of them.

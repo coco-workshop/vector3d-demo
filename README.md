@@ -20,7 +20,7 @@ It runs on any CoCo 3 with 128K or more, on a 6809 or a 6309. A 6309 is found by
 
 A main menu leads to three demos, and BREAK brings you back to it from any of them:
 
-1. **Line test.** Draws 32 lines of each kind (shallow, steep, 45 degrees and vertical) 64 times over and reports the cycles per pixel, plus the time to clear the screen.
+1. **Line test.** Draws 32 lines of each kind (shallow, steep, 45 degrees, vertical and very short) 64 times over and reports the cycles per pixel, plus the time to clear the screen.
 2. **Objects.** A cube, an icosahedron and a dodecahedron, with or without hidden lines. They spin by themselves, or you can turn them with the arrow keys. There are two ways of erasing the last frame to compare.
 3. **Maze.** Walk around a small maze, as you would in a dungeon game, with walls drawn as outlines.
 
@@ -51,6 +51,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 | `C` | anywhere | change the line colour (green, white, yellow, cyan) |
 | `B` | anywhere | raster bars: the border shows how long each stage takes |
 | `T` | objects, maze | time 64 frames without waiting for the screen, and show the cycles per frame |
+| `D` | objects, maze | three buffers (the default) or two; the status line shows which |
 | `Space` | line test | run it again |
 | `Space` | objects | next object |
 | `E` | objects | erase by clearing the whole picture area, or only the rows drawn last time |
@@ -61,19 +62,21 @@ It doesn't go back to BASIC: press reset when you've finished.
 
 ## Results so far
 
-Measured for v0.2.0 in XRoar's emulation (not yet on real hardware), at 1.79 MHz. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
+Measured for v0.3.0 in XRoar's emulation (not yet on real hardware), at 1.79 MHz. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
 
 | | 6809 | 6309 (native mode) |
 |---|---|---|
-| Shallow lines, cycles per pixel | 17.5 | 16.6 |
-| Steep lines, cycles per pixel | 33.1 | 24.9 |
+| Shallow lines, cycles per pixel | 17.1 | 16.3 |
+| Steep lines, cycles per pixel | 32.7 | 24.6 |
+| Setting up a line, cycles | 394 | 335 |
 | Clearing the whole screen, cycles | 10,617 | 9,683 |
-| Cube, hidden lines removed, cycles per frame | 25,201 | 21,934 |
-| Dodecahedron, hidden lines removed | 38,268 | 32,201 |
-| Maze, start view | 98,004 | 71,869 |
-| Frame rate: cube / dodecahedron / maze | 57 / 29 / 15 fps | 57 / 29 / 20 fps |
+| Cube, hidden lines removed, cycles per frame | 24,734 | 21,000 |
+| Dodecahedron, hidden lines removed | 36,868 | 31,734 |
+| Maze, start view | 95,670 | 69,069 |
+| Frame rate, three buffers: cube / dodecahedron / maze | 55 / 45 / 18 fps | 57 / 52 / 26 fps |
+| Frame rate, two buffers: cube / dodecahedron / maze | 57 / 29 / 15 fps | 57 / 33 / 20 fps |
 
-One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does, apart from the frames that redraw the text.
+One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does, apart from the frames that redraw the text. With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 29 to 45 frames a second on a 6809.
 
 ## Building
 
