@@ -269,7 +269,7 @@ Each routine name links to the line where it starts in the source, which GitHub 
 | [`m1`](../src/modes.asm#L167), [`m1res`](../src/modes.asm#L225), [`m1show`](../src/modes.asm#L220) | modes | Line test; its results; its results again after the help page |
 | [`m2`](../src/modes.asm#L339) | modes | Objects loop |
 | [`m3`](../src/modes.asm#L914) | modes | Maze loop |
-| [`m4`](../src/modes.asm#L2208) | modes | Help page for the demo in `helpfor`; any key goes back |
+| [`m4`](../src/modes.asm#L2210) | modes | Help page for the demo in `helpfor`; any key goes back |
 
 ### Frames, interrupt and rate
 
@@ -369,13 +369,13 @@ Each routine name links to the line where it starts in the source, which GitHub 
 | [`dowall`](../src/modes.asm#L1567), [`cornerf`](../src/modes.asm#L1602) | modes | A wall with its corner flags |
 | [`wall`](../src/modes.asm#L1728) | modes | Near clip, project, clip to the window, draw a wall's lines |
 | [`nearcorner`](../src/modes.asm#L1707) | modes | Full-height corner line for a wall end nearer than the near plane |
-| [`doport`](../src/modes.asm#L1902) | modes | Narrows the window to an opening and recurses |
+| [`doport`](../src/modes.asm#L1904) | modes | Narrows the window to an opening and recurses |
 | [`edgepts`](../src/modes.asm#L1484) | modes | The two lattice points of a cell's side |
 | [`getpt`](../src/modes.asm#L1436)/[`getpc`](../src/modes.asm#L1437), [`projx`](../src/modes.asm#L1670)/[`projc`](../src/modes.asm#L1671) | modes | Lattice point and projection, computed |
 | [`nclip`](../src/modes.asm#L1616) | modes | Near-plane clip of a segment |
 | [`inwin`](../src/modes.asm#L1694) | modes | Is a screen x inside the window? |
 | [`cellat`](../src/modes.asm#L1466) | modes | Is a map cell solid? (outside the map is) |
-| [`movecam`](../src/modes.asm#L2076), [`tryx`](../src/modes.asm#L2137), [`tryz`](../src/modes.asm#L2165) | modes | Smooth movement with collision (12-unit radius) |
+| [`movecam`](../src/modes.asm#L2078), [`tryx`](../src/modes.asm#L2139), [`tryz`](../src/modes.asm#L2167) | modes | Smooth movement with collision (12-unit radius) |
 | [`gridcam`](../src/modes.asm#L820), [`gsnap`](../src/modes.asm#L798), [`gcen`](../src/modes.asm#L811) | modes | Grid mode: steps and turns in 4 frames; snapping to a cell centre |
 | [`gbuild`](../src/modes.asm#L1175) | modes | Builds the 7 poses' tables at start-up (the poses are listed in `gcanon`) |
 | [`gclass`](../src/modes.asm#L1240), [`gpatch`](../src/modes.asm#L1337) | modes | This frame's pose; patches the call sites |

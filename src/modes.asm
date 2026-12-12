@@ -1727,9 +1727,9 @@ pjs1	jsr	projx
 ;    way up the wall, row 96), then the corner lines that are wanted.
 wall	clr	<cla
 	clr	<clb
-	ldd	<paz		; an end at ZNEAR or nearer gets a full-height
-	cmpd	#ZNEAR		; corner (at exactly ZNEAR the wall itself has no
-	bgt	@a		; width left after clipping, so it drew nothing)
+	ldd	<paz
+	cmpd	#ZNEAR
+	bge	@a
 	inc	<cla
 	tst	<ca_
 	beq	@a
@@ -1738,7 +1738,7 @@ wall	clr	<cla
 	jsr	nearcorner
 @a	ldd	<pbz
 	cmpd	#ZNEAR
-	bgt	@b
+	bge	@b
 	inc	<clb
 	tst	<cb_
 	beq	@b
@@ -1771,7 +1771,9 @@ pjs3	jsr	projx
 	ldd	<sxa
 	cmpd	<sxb
 	lbeq	@o		; edge-on (no width): still draw its corners
-	blt	@o		; (before v1.0.0 it was skipped, corners and all)
+	blt	@o		; (before v1.0.0 it was skipped, corners and all;
+				; this also covers a wall end at exactly ZNEAR,
+				; which clips the wall to no width)
 	ldx	<sxb
 	stx	<sxa
 	std	<sxb
