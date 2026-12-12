@@ -2,6 +2,12 @@
 
 All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
+## v0.4.1 - 2026-12-11
+
+- **Steep lines back to v0.3.0's code.** v0.4.0's steep-line change needed two copies of every steep routine and used 1,088 bytes of the free RAM below the screen window, for 0-1 timer steps per frame. Taking it out gives that RAM back (2,397 bytes free again); whole frames are 0-3% slower than v0.4.0, and frame rates are unchanged. The shallow-line change stays.
+- **Testing:** timings and pixel checks now run in XRoar 1.13.1 built without a display and driven through its GDB target. The same binary gives the same line-test counts as in XRoar Online. The 6309 maze frames are now checked too; they differ from the 6809's, in every version.
+- Pictures re-taken, apart from the raster bars, which haven't changed.
+
 ## v0.4.0 - 2026-12-11
 
 The second optimisation pass, on the line loops. Measured in XRoar; the figures, and the comparison with v0.3.0, are in docs/TECHNICAL.md.

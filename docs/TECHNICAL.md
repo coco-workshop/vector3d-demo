@@ -30,12 +30,12 @@ The program takes the machine over from BASIC and never returns.
 | `$0000-$00FF` | direct page variables (DP = `$00`) |
 | `$0167` | BASIC's print hook: `LOADM` puts a `JMP` here, which starts the program (the same trick as adventure-demo) |
 | `$0400-$0DFF` | stack (S starts at `$0E00`) |
-| `$0E00-$45FF` | generated code and tables (`src/gen.asm`): sine, row addresses, reciprocals, the font, unrolled clear and vertical-line code, the line routines, compiled objects, benchmark lines, the maze map |
-| `$4600-$5ADF` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas |
+| `$0E00-$41FF` | generated code and tables (`src/gen.asm`): sine, row addresses, reciprocals, the font, unrolled clear and vertical-line code, the line routines, compiled objects, benchmark lines, the maze map |
+| `$4200-$569F` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas |
 | `$5FF0-$5FFF` | guard: the band clear may write up to 6 bytes below the screen window |
 | `$6000-$7FFF` | the buffer being drawn, through MMU slot 3 (`$FFA3`): one of physical blocks `$30`, `$31` and `$32` |
 
-The generated code goes first at a fixed address, so editing the hand-written code doesn't move the tables. In v0.4.0 it ends at `$4470`; the build stops if it ever reaches `$4600`, where the hand-written code starts.
+The generated code goes first at a fixed address, so editing the hand-written code doesn't move the tables. In v0.4.1 it ends at `$410C`; the build stops if it ever reaches `$4200`, where the hand-written code starts.
 
 ## Screen and buffering
 
@@ -87,7 +87,7 @@ The per-line setup was cut in v0.3.0 by:
 - the unpatched short-line copies above;
 - working out the start address in line rather than in a subroutine.
 
-The line test's 4-pixel lines measure the setup: about 510 cycles per line before, 394 after (6809). In v0.4.0 it's 379 (26 fields; repeated runs vary by a field, which is ±15 cycles here).
+The line test's 4-pixel lines measure the setup: about 510 cycles per line before, 394 after (6809). v0.4.0 measured 379 (26 fields). v0.4.1 measures 394 again (27 fields), because short steep lines are back to v0.3.0's code. One field is about ±15 cycles here.
 
 ### Steep lines (more down than across)
 
@@ -96,12 +96,9 @@ These are drawn top to bottom, again unrolled per bit, so the bit mask is a cons
 - **6809:** `LDA ,X / ORA #mask / STA ,X`, step 32 bytes, count with Y.
 - **6309:** `OIM #mask,,X` sets the bit in one instruction, and W does the counting (`DECW`).
 
-Each row then takes dx from the error, and steps one pixel across if the error goes below zero. Two changes in v0.4.0:
+Each row then takes dx from the error, and steps one pixel across if the error goes below zero.
 
-- The eight slots are laid out in the order they're drawn: bit 7 to bit 0 for lines going right, bit 0 to bit 7 for lines going left. So a step across falls straight into the next slot, with no branch.
-- Lines 48 or more rows long have dx and dy written into the instructions (`SUBB #dx`, 2 cycles) instead of read from the direct page (4 cycles), as the shallow lines already did. That's 16 bytes to write, so shorter lines keep the direct-page copies. The same skip applies: if dx and dy are the same as last time, nothing is written.
-
-On a 6809 a long steep line's row now costs 28 cycles, counted from the code: 4 + 2 + 4 + 5 + 5 + 3 for the pixel and the count, 2 + 3 for the error.
+v0.4.0 tried two changes here: laying the slots out in drawing order, so a step across falls through, and writing dx and dy into the code for lines 48 rows or longer, as the shallow lines do. That needed two copies of every steep routine, patched and unpatched, plus their patch code. Steep lines got 7% faster on a 6809, but whole frames gained 0-1 timer steps, and it cost 1,088 bytes of the free RAM below the screen window (2,397 bytes left before, 1,309 after). v0.4.1 takes it out again: the steep lines are v0.3.0's code.
 
 ### Vertical lines
 
@@ -202,14 +199,14 @@ There are three ways, from rough to exact.
 | Lines | Pixels per pass | 6809 fields | 6809 cycles per pixel | 6309 fields | 6309 cycles per pixel |
 |---|---|---|---|---|---|
 | Shallow: 128 across, up to 63 down | 4,128 | 147 | 16.6 | 138 | 15.6 |
-| Steep: 128 down, up to 63 across | 4,128 | 271 | 30.6 | 209 | 23.6 |
-| 45 degrees, 100 pixels | 3,232 | 196 | 28.3 | 189 | 27.2 |
+| Steep: 128 down, up to 63 across | 4,128 | 291 | 32.8 | 218 | 24.6 |
+| 45 degrees, 100 pixels | 3,232 | 195 | 28.1 | 189 | 27.2 |
 | Vertical, 128 pixels | 4,128 | 166 | 18.7 | 154 | 17.4 |
-| Short: 4 pixels, all directions | 128 | 26 | 94.7 (379 a line) | 23 | 83.8 (335 a line) |
+| Short: 4 pixels, all directions | 128 | 27 | 98.4 (394 a line) | 23 | 83.8 (335 a line) |
 
-Clearing all 6,144 bytes, 256 times: **10,617** cycles each on a 6809, **9,683** on a 6309.
+Clearing all 6,144 bytes, 256 times: **10,617** cycles each on a 6809, **9,683** on a 6309. (One 6809 run, the one in the picture, gave 10,500: one field less over the 256 clears.)
 
-The cycles per pixel are as the program shows them (it rounds down). The 6809 gave the same counts in two runs. The 6309's differed by one field in four of the five sets between two runs (139, 208, 189, 155, 22 in the other); the table has the run in the picture.
+The cycles per pixel are as the program shows them (it rounds down). Repeated runs differ by up to one field per set; the pictures come from other runs than the table (6809: 147, 290, 196, 166, 27; 6309: 138, 219, 189, 154, 22).
 
 ### Objects
 
@@ -219,53 +216,64 @@ Cycles per frame from the T key: 64 frames, drawn without waiting for the screen
 
 | Object | Erase | Lines | 6809 cycles | 6309 cycles | 6809 fps, 3 / 2 buffers | 6309 fps, 3 / 2 buffers |
 |---|---|---|---|---|---|---|
-| Cube (8 vertices, 12 edges) | full | hidden removed | 24,734 | 20,534 | 56.0 / 56.4 | 56.7 / 56.5 |
-| Cube | full | wireframe | 26,134 | 22,401 | 55.4 / 56.5 | 56.5 / 56.7 |
-| Cube | band | hidden removed | 19,600 | 16,334 | 56.5 / 56.4 | 58.2 / 56.4 |
-| Icosahedron (12, 30) | full | hidden removed | 38,268 | 32,201 | 43.3 / 29.0 | 51.0 / 30.0 |
-| Icosahedron | full | wireframe | 42,935 | 35,468 | 39.1 / 29.1 | 46.7 / 29.2 |
-| Icosahedron | band | hidden removed | 32,668 | 27,067 | 49.8 / 29.2 | 56.5 / 56.4 |
-| Dodecahedron (20, 30) | full | hidden removed | 36,868 | 31,268 | 45.3 / 28.7 | 52.2 / 34.4 |
-| Dodecahedron | full | wireframe | 39,668 | 33,601 | 41.3 / 28.7 | 49.5 / 30.1 |
-| Dodecahedron | band | hidden removed | 30,801 | 26,134 | 52.5 / 35.3 | 56.5 / 56.4 |
+| Cube (8 vertices, 12 edges) | full | hidden removed | 24,267 | 21,000 | 55.2 / 56.4 | 57.2 / 56.2 |
+| Cube | full | wireframe | 26,601 | 22,401 | 55.2 / 56.4 | 56.2 / 56.4 |
+| Cube | band | hidden removed | 19,600 | 16,334 | 56.9 / 56.4 | 57.9 / 56.4 |
+| Icosahedron (12, 30) | full | hidden removed | 38,735 | 32,201 | 42.5 / 29.1 | 51.2 / 30.0 |
+| Icosahedron | full | wireframe | 42,935 | 35,468 | 38.4 / 28.8 | 45.9 / 29.1 |
+| Icosahedron | band | hidden removed | 32,668 | 27,067 | 48.9 / 29.3 | 56.4 / 56.4 |
+| Dodecahedron (20, 30) | full | hidden removed | 36,868 | 31,268 | 44.2 / 28.8 | 52.2 / 35.2 |
+| Dodecahedron | full | wireframe | 40,135 | 33,601 | 41.2 / 29.1 | 48.9 / 29.8 |
+| Dodecahedron | band | hidden removed | 30,801 | 25,667 | 51.7 / 33.8 | 56.4 / 56.2 |
 
-Frame rates were counted from the program's own flips over 240 fields. With two buffers they step between 60, 30 and 20, because a frame waits for the next field. They're a little under 60 because about one frame in 16 also redraws the status text, and that frame takes two fields. Three buffers help whenever a frame takes more than one field. For the cube, which fits in one, v0.3.0 measured three buffers slightly lower on the 6809 (54.7 against 56.7). In v0.4.0 it was 56.0 against 56.4. Whether that gap is real or run-to-run spread hasn't been worked out.
+Frame rates were counted from the program's own flips over 240 fields. With two buffers they step between 60, 30 and 20, because a frame waits for the next field. They're a little under 60 because about one frame in 16 also redraws the status text, and that frame takes two fields. Three buffers help whenever a frame takes more than one field. For the cube, which fits in one, three buffers have come out slightly lower than two on the 6809 in most runs (v0.3.0: 54.7 against 56.7; v0.4.1: 55.2 against 56.4). Whether that gap is real or run-to-run spread hasn't been worked out.
 
 ### Maze
 
 | View | 6809 cycles per frame | 6309 cycles per frame | 6809 fps, 3 / 2 buffers | 6309 fps, 3 / 2 buffers |
 |---|---|---|---|---|
-| Start: cell (1,1), facing north up a corridor | 94,737 | 68,603 | 18.4 / 14.9 | 25.6 / 19.8 |
-| Cell (7,4), turned to 200 (the picture at the top of the README) | 75,136 | 55,535 | 23.3 / 19.8 | 31.2 / 29.0 |
+| Start: cell (1,1), facing north up a corridor | 95,204 | 67,669 | 18.5 / 14.7 | 25.7 / 19.9 |
+| Cell (7,4), turned to 200 (the picture at the top of the README) | 75,136 | 55,535 | 23.2 / 19.8 | 31.2 / 29.0 |
 
 The 6309 saves 26-28% here, mostly from `MULD` and `DIVQ` in projecting and clipping.
 
-### v0.4.0 against v0.3.0
+### v0.4.1 against v0.4.0 and v0.3.0
 
-Same tests, same settings. The line test in fields (64 passes):
+v0.4.0 changed both the shallow and the steep line loops; v0.4.1 keeps the shallow change and puts the steep lines back to v0.3.0's code, which gives back 1,088 bytes of RAM (see [Steep lines](#steep-lines-more-down-than-across)).
 
-| Lines | 6809 v0.3.0 | 6809 v0.4.0 | 6309 v0.3.0 | 6309 v0.4.0 |
+The line test in fields (64 passes). v0.3.0 and v0.4.0 in XRoar Online; v0.4.1 in XRoar 1.13.1 (see [How these were measured](#how-these-were-measured)). The same v0.4.1 binary gave the same counts in both.
+
+| Lines | 6809 v0.3.0 | 6809 v0.4.0 | 6809 v0.4.1 | 6309 v0.3.0 | 6309 v0.4.0 | 6309 v0.4.1 |
+|---|---|---|---|---|---|---|
+| Shallow | 152 | 147 | 147 | 145 | 138 | 138 |
+| Steep | 290 | 271 | 291 | 218 | 209 | 218 |
+| 45 degrees | 216 | 196 | 195 | 210 | 189 | 189 |
+| Vertical | 166 | 166 | 166 | 155 | 154 | 154 |
+| Short, 4 pixels | 27 | 26 | 27 | 23 | 23 | 23 |
+
+Cycles per frame, v0.4.0 and v0.4.1 both timed in XRoar 1.13.1, same settings:
+
+| | 6809 v0.4.0 | 6809 v0.4.1 | 6309 v0.4.0 | 6309 v0.4.1 |
 |---|---|---|---|---|
-| Shallow | 152 | 147 | 145 | 138 |
-| Steep | 290 | 271 | 218 | 209 |
-| 45 degrees | 216 | 196 | 210 | 189 |
-| Vertical | 166 | 166 | 155 | 154 |
-| Short, 4 pixels | 27 | 26 | 23 | 23 |
+| Cube, full, hidden removed | 24,267 | 24,267 | 20,534 | 21,000 |
+| Cube, full, wireframe | 26,134 | 26,601 | 22,401 | 22,401 |
+| Icosahedron, full, hidden removed | 38,268 | 38,735 | 32,201 | 32,201 |
+| Icosahedron, full, wireframe | 42,468 | 42,935 | 35,468 | 35,468 |
+| Dodecahedron, full, hidden removed | 36,868 | 36,868 | 30,334 | 31,268 |
+| Dodecahedron, full, wireframe | 39,668 | 40,135 | 33,134 | 33,601 |
+| Maze, start view | 94,737 | 95,204 | 67,669 | 67,669 |
+| Maze, cell (7,4) | 74,670 | 75,136 | 55,069 | 55,535 |
 
-Cycles per frame:
+v0.4.1 is 0 to 2 timer steps (0 to 934 cycles, at most about 3%) slower per frame than v0.4.0; frame rates didn't change beyond run-to-run spread. Against v0.3.0, 45-degree lines keep v0.4.0's gain of 9-10%, and shallow lines 3-5%.
 
-| | 6809 v0.3.0 | 6809 v0.4.0 | 6309 v0.3.0 | 6309 v0.4.0 |
-|---|---|---|---|---|
-| Cube, full, hidden removed | 24,734 | 24,734 | 21,000 | 20,534 |
-| Dodecahedron, full, hidden removed | 36,868 | 36,868 | 31,734 | 31,268 |
-| Dodecahedron, full, wireframe | 40,135 | 39,668 | 34,068 | 33,601 |
-| Icosahedron, full, wireframe | 42,935 | 42,935 | 36,868 | 35,468 |
-| Maze, start view | 95,670 | 94,737 | 69,069 | 68,603 |
-| Maze, cell (7,4) | 75,603 | 75,136 | 56,002 | 55,535 |
+The objects keep turning while they're timed, and the timing window doesn't start at the same angle in every run, so the same build can differ by a step between runs: the 6809 cube gave 24,734 for v0.4.0 in XRoar Online and 24,267 in XRoar 1.13.1.
 
-The lines themselves are 6-10% faster where they step often: 45-degree lines by 9-10% on both CPUs, steep lines by 7% on a 6809. Vertical lines don't use this code, and didn't change. In whole frames the gain is small: 0 to 3 steps of the timer (one step is 467 cycles per frame), at most about 4%. That's because these objects and the maze have few long lines, and lines are only part of a frame.
+**Same pixels.** The line loops are meant to make exactly the same choices in every version. To check, frames were compared byte for byte at the same settings: the three objects, hidden lines on and off, at three angles each, rows 24-175 (18 frames), and the maze at six views, rows 8-183 (6 frames).
 
-**Same pixels.** The new loops are meant to make exactly the same choices as the old ones. To check, frames were taken from v0.3.0 and v0.4.0 at the same settings and compared byte for byte: on a 6809, the three objects, hidden lines on and off, at three angles each, rows 24-175 (18 frames), and the maze at six views, rows 8-183 (6 frames); on a 6309, the 18 object frames. All matched. One of the stored v0.3.0 frames (the first one, the cube) didn't match at first. v0.3.0 was loaded again and gave the same frame as v0.4.0, so the stored one was the odd one out.
+- v0.4.0 against v0.3.0: the 18 object frames on both CPUs and the 6 maze frames on a 6809, in XRoar Online. All matched. (One stored v0.3.0 frame, the first cube, didn't match at first; v0.3.0 loaded again gave the same frame as v0.4.0, so the stored one was the odd one out.)
+- v0.4.1 against both: all 24 frames on a 6809 (XRoar Online and XRoar 1.13.1), and all 24 on a 6309 (XRoar 1.13.1), where the maze frames were also taken from v0.3.0 and v0.4.0. All matched.
+
+The maze isn't drawn quite the same on the two CPUs: five of the six views differ between the 6809 and the 6309, in every version. The 6309 projects and clips with its own multiply and divide (`MULD`, `DIVQ`), which round differently from the 6809 routines. How big the differences are hasn't been looked at.
 
 **Not done: drawing steep runs.** Drawing each run of rows in one go (a run-slice line) was looked at instead. Counted from the code, not measured, it only beats the loops above for runs of 7 rows or more. Those are the steepest lines, so it wasn't written.
 
@@ -285,10 +293,11 @@ The cycle savings are modest (2-6%), from the cheaper line setup. The large chan
 
 ### How these were measured
 
-- **Emulator:** XRoar Online (the WebAssembly build), Tandy CoCo 3 with Disk BASIC 2.1 and RS-DOS, RGB monitor, on 11 December 2026, for v0.4.0 (and v0.3.0 for the comparison). For the 6309, the same page with `-machine-cpu=6309`.
+- **Emulator, from v0.4.1:** XRoar 1.13.1 built from source without a display, Tandy CoCo 3 (`-machine coco3`) with the CoCo 3 and Disk BASIC 1.1 ROMs dumped from a real machine, run as fast as it goes (`-no-ratelimit`) and driven through its GDB target: the scripts read and write memory and registers, and use breakpoints to change modes at a safe point and to count frames. The program is loaded from the release disk with `LOADM"VECTOR"`, typed in by XRoar. For the 6309, `-machine-cpu 6309`. The same v0.4.1 binary gave the same line-test counts here as in XRoar Online.
+- **Emulator, before v0.4.1:** XRoar Online (the WebAssembly build), Tandy CoCo 3 with Disk BASIC 2.1 and RS-DOS, RGB monitor, on 11 December 2026. For the 6309, the same page with `-machine-cpu=6309`.
 - **Clock:** 1.79 MHz, set by the program.
-- **Pictures:** from v0.4.0 on, the pictures are drawn from the frame buffer read out of emulated memory, one pixel to a 3×3 square, so they show exactly what was in memory, in the emulator's green. The raster-bar picture is a screenshot of XRoar's window, because the border isn't in the frame buffer.
-- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode and settings for the runs, the program's variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys were tried separately, in XRoar. v0.4.0 changes no keys, and they weren't tried again for it. On v0.3.0: D in both modes. On v0.2.0: 1, 2, 3, BREAK (Esc), the arrows in the objects mode and the maze, and A. On v0.1.0: Space, E, H, T, B and C; their code hasn't changed since.
+- **Pictures:** from v0.4.0 on, the pictures are drawn from the frame buffer read out of emulated memory, one pixel to a 3×3 square, so they show exactly what was in memory, in the emulator's green. The raster-bar picture is a screenshot of XRoar Online's window, because the border isn't in the frame buffer; it was taken for v0.4.0 and not re-taken for v0.4.1, whose objects code and raster bars are unchanged.
+- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode and settings for the runs, the program's variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys were tried separately, in XRoar. v0.4.0 and v0.4.1 change no keys, and they weren't tried again for them. On v0.3.0: D in both modes. On v0.2.0: 1, 2, 3, BREAK (Esc), the arrows in the objects mode and the maze, and A. On v0.1.0: Space, E, H, T, B and C; their code hasn't changed since.
 - **Not measured:** anything on real hardware, and the 29,868 cycles per field (262 lines × 114 cycles) that turn field counts into cycles. If the GIME runs a different number of lines, every cycle figure scales with it.
 - **The interrupt:** the 60 Hz handler runs during every test, and its cycles are counted in: about 40 cycles a field, roughly 0.13%. That's an estimate from the code.
 
@@ -297,6 +306,6 @@ The cycle savings are modest (2-6%), from the cheaper line setup. The large chan
 - **No measurements on real hardware yet.** Every figure above comes from XRoar.
 - With three buffers, frames are shown for one field or two, unevenly. Whether that judder shows on a real screen hasn't been looked at.
 - Shallow lines that step every pixel (near 45°) still cost about 28 cycles a pixel on a 6809. Each row step writes and re-reads a byte.
-- Each line still costs about 379 cycles to set up on a 6809 (measured with the 4-pixel lines). The end-of-line patch and its undo are the biggest part left.
+- Each line still costs about 394 cycles to set up on a 6809 (measured with the 4-pixel lines). The end-of-line patch and its undo are the biggest part left.
 - Every line is drawn with OR, so erasing clears whole rows. Erasing only the bytes each line touched isn't written yet.
 - The maze clips with divides (about 600 cycles each on a 6809, an estimate from the code). Precomputed slopes could avoid most of them.
