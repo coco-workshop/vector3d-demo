@@ -1727,9 +1727,9 @@ pjs1	jsr	projx
 ;    way up the wall, row 96), then the corner lines that are wanted.
 wall	clr	<cla
 	clr	<clb
-	ldd	<paz
-	cmpd	#ZNEAR
-	bge	@a
+	ldd	<paz		; an end at ZNEAR or nearer gets a full-height
+	cmpd	#ZNEAR		; corner (at exactly ZNEAR the wall itself has no
+	bgt	@a		; width left after clipping, so it drew nothing)
 	inc	<cla
 	tst	<ca_
 	beq	@a
@@ -1738,7 +1738,7 @@ wall	clr	<cla
 	jsr	nearcorner
 @a	ldd	<pbz
 	cmpd	#ZNEAR
-	bge	@b
+	bgt	@b
 	inc	<clb
 	tst	<cb_
 	beq	@b
@@ -1770,8 +1770,8 @@ pjs3	jsr	projx
 ; order so that sxa <= sxb
 	ldd	<sxa
 	cmpd	<sxb
-	lbeq	@x
-	blt	@o
+	lbeq	@o		; edge-on (no width): still draw its corners
+	blt	@o		; (before v1.0.0 it was skipped, corners and all)
 	ldx	<sxb
 	stx	<sxa
 	std	<sxb
@@ -1903,15 +1903,22 @@ doport	ldu	<dirp
 	jsr	edgepts
 	ldd	#ZPORT
 	std	<tmp2
-	jsr	nclip
+	jsr	nclip		; (leaves pa, pb alone if it returns 3)
 	cmpa	#3
 	bne	@p
+; Both ends nearer than ZPORT: the camera is all but standing in the
+; opening. In the camera's own cell, look through it with the whole of
+; the current window; deeper, it can't be in view. (Not "skip it when
+; both ends are behind": the camera's position is taken in whole units,
+; so standing in a doorway can put both ends at exactly Z = 0, and the
+; doorway must still be looked through.)
 	tst	<dep
 	lbne	@x
 	ldd	<wl
 	std	<nl		; nl,nr as bytes in nl+0/nl+1
-	bra	@go
-@p	ldd	<paz
+	lbra	@go
+@p	pshs	a		; which end nclip moved: 1 = a, 2 = b
+	ldd	<paz
 	std	<tmp
 	ldd	<pax
 pjs4	jsr	projx
@@ -1921,6 +1928,71 @@ pjs4	jsr	projx
 	ldd	<pbx
 pjs5	jsr	projx
 	std	<sxb
+; One end was nearer than ZPORT and nclip moved it to ZPORT. The part of
+; the opening between ZPORT and the camera is still in view, and as it
+; comes nearer its screen x runs off to the screen edge on the side where
+; the opening's line crosses the camera's own plane (Z = 0). So the
+; clipped end's screen x is that edge (+-32000), not where the point at
+; ZPORT lands. Before v1.0.0 the point at ZPORT was used: with the camera
+; within a unit or so of an opening, at an angle, both ends could land
+; off the same side of the screen, the opening was judged invisible, and
+; nothing beyond it was drawn - a blank frame while walking (a blink).
+; Where the line crosses Z = 0 (v = the end in front, c = the clipped one,
+; both as they were before clipping, from edgepts again):
+;   X0 = Xv + (Xc - Xv) * (0 - Zv) / (Zc - Zv)
+; If X0 is within a unit of the camera, the line passes (all but)
+; through the eye and its side can't be trusted: then the camera is
+; standing in the doorway, and as in the case above it looks through
+; with the whole window in its own cell, and not at all deeper down
+; (a line through the eye is seen edge-on). If the clipped end was in
+; front of the camera after all (0 < Z < ZPORT), its own X gives the side.
+	puls	a
+	tsta
+	lbeq	@o		; 0: nothing was clipped
+	pshs	a
+	ldu	<dirp
+	jsr	edgepts		; the ends again, unclipped
+	puls	a
+	cmpa	#1
+	bne	@cb
+	ldd	<paz		; a clipped: was it in front all the same?
+	ble	@a0
+	ldd	<pax		; yes: Xa gives the side
+	bra	@a1
+@a0	ldd	<pax		; X0 = Xb + (Xa - Xb) * -Zb / (Za - Zb)
+	subd	<pbx
+	std	<ma
+	ldd	#0
+	subd	<pbz
+	std	<mb
+	ldd	<paz
+	subd	<pbz
+	std	<md
+	jsr	[v_mdiv]
+	addd	<pbx
+	lbsr	@near
+@a1	lbsr	@edge
+	std	<sxa
+	bra	@o
+@cb	ldd	<pbz		; b clipped: in front all the same?
+	ble	@b0
+	ldd	<pbx		; yes: Xb gives the side
+	bra	@b1
+@b0	ldd	<pbx		; X0 = Xa + (Xb - Xa) * -Za / (Zb - Za)
+	subd	<pax
+	std	<ma
+	ldd	#0
+	subd	<paz
+	std	<mb
+	ldd	<pbz
+	subd	<paz
+	std	<md
+	jsr	[v_mdiv]
+	addd	<pax
+	lbsr	@near
+@b1	lbsr	@edge
+	std	<sxb
+@o	ldd	<sxb
 	cmpd	<sxa
 	bge	@s
 	ldx	<sxa
@@ -1973,6 +2045,28 @@ pjs5	jsr	projx
 	puls	d
 	std	<vi
 @x	rts
+; D = X -> D = the screen edge on that side, well past the screen
+@edge	tsta
+	bmi	@em
+	ldd	#32000
+	rts
+@em	ldd	#-32000
+	rts
+; D = X0: if the line passes within a unit (16) of the eye, don't return
+; here but finish doport: whole window in the camera's own cell, else
+; nothing. (Called with LBSR from doport's own level, so the return
+; address is the only thing on the stack to drop.)
+@near	cmpd	#16
+	bge	@nf
+	cmpd	#-16
+	ble	@nf
+	leas	2,s		; drop our return address
+	tst	<dep
+	lbne	@x		; deeper: edge-on, not seen
+	ldd	<wl
+	std	<nl
+	lbra	@go
+@nf	rts
 
 ; camera movement with collision (12 unit radius)
 ; Smooth mode. Arrows held (keys[]): LEFT/RIGHT turn 3 steps a frame;

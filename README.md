@@ -82,11 +82,11 @@ Measured for v1.0.0 in XRoar's emulation, at 1.79 MHz. On an original Tandy CoCo
 | Clearing the whole screen, cycles | 10,617 | 9,683 |
 | Cube, hidden lines removed, cycles per frame (zoom 1 / zoom 3) | 19,600 / 26,134 | 16,334 / 22,401 |
 | Dodecahedron, hidden lines removed (zoom 1 / zoom 3) | 31,734 / 39,201 | 26,134 / 32,668 |
-| Maze, start view (smooth mode) | 74,670 | 55,069 |
-| Frame rate, three buffers: cube / dodecahedron / maze (zoom 1) | 60 / 56 / 24 fps | 60 / 60 / 32 fps |
+| Maze, start view (smooth mode) | 76,536 | 56,002 |
+| Frame rate, three buffers: cube / dodecahedron / maze (zoom 1) | 60 / 56 / 23 fps | 60 / 60 / 32 fps |
 | Frame rate, two buffers: cube / dodecahedron / maze (zoom 1) | 60 / 33 / 20 fps | 60 / 60 / 30 fps |
 
-Grid mode, every one of its 2,830 poses timed: with the maze drawn 4 cells deep (V4), every pose of this map fits in four fields on a 6809 and three on a 6309. Run with the text as well, a fixed **15 fps on a 6809** and **20 fps on a 6309** lost no frames at the 30 slowest poses. At the full depth of 7, the slowest poses take up to 175,941 cycles on a 6809 (six fields). Details in [docs/TECHNICAL.md](docs/TECHNICAL.md#grid-mode-key-g).
+Grid mode, every one of its 2,830 poses timed: with the maze drawn 4 cells deep (V4), every pose of this map fits in four fields on a 6809 and three on a 6309. Run with the text as well, a fixed **15 fps on a 6809** and **20 fps on a 6309** lost no frames at the 30 slowest poses. At the full depth of 7, the slowest poses take up to 179,674 cycles on a 6809 (six fields). Details in [docs/TECHNICAL.md](docs/TECHNICAL.md#grid-mode-key-g).
 
 Where a frame's time goes, from the P key (6809, share of the frame):
 
@@ -94,7 +94,7 @@ Where a frame's time goes, from the P key (6809, share of the frame):
 |---|---|---|---|
 | Cube, zoom 1 | 16% | 42% | 42% |
 | Dodecahedron, zoom 1 | 10% | 34% | 56% |
-| Maze, start view | 13% | 19% | 68% |
+| Maze, start view | 12% | 19% | 69% |
 
 One 60 Hz field is about 29,868 cycles, so anything under that can run at 60 frames a second. The cube does (59.7 measured, at every zoom). With three buffers, a frame that takes more than one field no longer has to wait for a second one; that's what lifts the dodecahedron from 33 to 56 frames a second on a 6809.
 

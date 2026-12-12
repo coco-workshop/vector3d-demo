@@ -197,7 +197,7 @@ flowchart TD
     D3 -- open --> P{dep < maxd?}
     P -- no --> N
     P -- yes --> Q["doport: edgepts, near clip at ZPORT,<br/>project both ends (projx)"]
-    Q --> R["new window = [max(wl, sxa), min(wr, sxb)]"]
+    Q --> R["new window = [max(wl, sxa), min(wr, sxb)]<br/>(an end clipped at ZPORT counts as the screen edge it runs to)"]
     R --> E{Empty?}
     E -- yes --> N
     E -- no --> RC["save state; visit (ni, nj) with the<br/>new window, dep + 1; restore"]
@@ -269,7 +269,7 @@ Each routine name links to the line where it starts in the source, which GitHub 
 | [`m1`](../src/modes.asm#L167), [`m1res`](../src/modes.asm#L225), [`m1show`](../src/modes.asm#L220) | modes | Line test; its results; its results again after the help page |
 | [`m2`](../src/modes.asm#L339) | modes | Objects loop |
 | [`m3`](../src/modes.asm#L914) | modes | Maze loop |
-| [`m4`](../src/modes.asm#L2114) | modes | Help page for the demo in `helpfor`; any key goes back |
+| [`m4`](../src/modes.asm#L2208) | modes | Help page for the demo in `helpfor`; any key goes back |
 
 ### Frames, interrupt and rate
 
@@ -375,7 +375,7 @@ Each routine name links to the line where it starts in the source, which GitHub 
 | [`nclip`](../src/modes.asm#L1616) | modes | Near-plane clip of a segment |
 | [`inwin`](../src/modes.asm#L1694) | modes | Is a screen x inside the window? |
 | [`cellat`](../src/modes.asm#L1466) | modes | Is a map cell solid? (outside the map is) |
-| [`movecam`](../src/modes.asm#L1982), [`tryx`](../src/modes.asm#L2043), [`tryz`](../src/modes.asm#L2071) | modes | Smooth movement with collision (12-unit radius) |
+| [`movecam`](../src/modes.asm#L2076), [`tryx`](../src/modes.asm#L2137), [`tryz`](../src/modes.asm#L2165) | modes | Smooth movement with collision (12-unit radius) |
 | [`gridcam`](../src/modes.asm#L820), [`gsnap`](../src/modes.asm#L798), [`gcen`](../src/modes.asm#L811) | modes | Grid mode: steps and turns in 4 frames; snapping to a cell centre |
 | [`gbuild`](../src/modes.asm#L1175) | modes | Builds the 7 poses' tables at start-up (the poses are listed in `gcanon`) |
 | [`gclass`](../src/modes.asm#L1240), [`gpatch`](../src/modes.asm#L1337) | modes | This frame's pose; patches the call sites |

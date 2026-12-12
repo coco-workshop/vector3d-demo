@@ -228,6 +228,20 @@ The two gaps left are where the view depth ends: the corridor goes on, but drawi
 
 What it saved: in the start view the renderer visited 13 cells and handled 18 walls before, and 8 cells and 13 walls now. The figures are in [Results](#maze).
 
+### Blank frames near walls and doorways (v1.0.0)
+
+Walking through the maze, the whole picture blinked about once a second: a few frames with most of the walls missing. Daniel saw it on the real CoCo 3 and in XRoar, only in the maze and only when moving, and filmed it. Driving the camera through the maze in XRoar, moving and turning as a player would, gave about 40 blank or nearly blank frames in 2,500, identically on both CPUs. All of them came from three faults at the near plane:
+
+1. **Openings very near the camera.** Openings are clipped at `ZPORT` (2 units) before their ends are projected. With the camera within about a unit of an opening, at an angle, one end is behind the camera; clipping moved it to 2 units in front, where it can land off the same side of the screen as the other end. The opening was then judged invisible and nothing beyond it was drawn: a blank frame. But the part of the opening between 2 units and the camera is still in view, and as it gets nearer its screen position runs off to the edge on the side where the opening's line crosses the camera's own plane (Z = 0). So the clipped end's screen x is now that edge. The crossing point is `X0 = Xv + (Xc - Xv) × (0 - Zv) / (Zc - Zv)` (v the end in front, c the clipped one, one multiply-divide, only in frames where an opening is clipped). If X0 is within a unit of the camera, the line passes all but through the eye and its side can't be trusted: the camera is standing in the doorway, so it looks through with the whole window in its own cell, as the old code did when both ends were near, and not at all deeper down (a line through the eye is seen edge-on).
+
+   Two attempts on the way failed, and the checks below caught both. A rule that picked the edge from which side of the cell the opening is on (no arithmetic) is only right when both corners are in front of the camera: a point behind the camera projects mirrored, and in benchmark view 1 it drew walls that a near wall should hide. And every version until the last treated `nclip`'s "nothing clipped" (0) as "end b clipped", which moved ends that were never clipped; that broke three of the six benchmark views. The final version draws those six views pixel for pixel as before.
+2. **A wall end at exactly the near plane** (`ZNEAR`, 47.5 units). Ends nearer than that get a full-height corner line; ends further away get the wall's own corner line; an end at exactly that depth got neither, because the wall clipped to nothing. "At or nearer" now gets the full-height line.
+3. **Walls seen edge-on**, with both ends on the same screen column after clipping, were skipped, corner lines included. They now draw their corners.
+
+After the fixes, the same walks (three random routes of 4,000 frames, both CPUs) were checked again, and every frame much emptier than both its neighbours was compared with the floating-point reference renderer `tools/refview.py`. The ones left are correct: the camera faces a wall from close up, the wall fills the screen and its edges are off it, and the reference draws nothing either. One frame in the first test differed: a corner the reference puts 3 pixels inside the left edge lands about 9 pixels outside it here. That's precision, not logic: `campre` takes the camera's position in whole units (the sixteenths are dropped), which moves a corner a few units away by a few pixels. It's listed under [What isn't done yet](#what-isnt-done-yet).
+
+The checks were scripts run for this release (`/tmp`, not in the repo); the walking drives the program's own movement code by setting the arrow bits in the key table before `movecam`.
+
 ### Grid mode (key G)
 
 G switches the maze between smooth movement and grid steps; the bottom line says `GRID` or `SMOOTH`. In grid mode the camera stands in the centre of a cell facing along an axis:
@@ -272,21 +286,21 @@ Every grid pose timed with T, with the tables, cycles per frame:
 
 | Depth | CPU | Median | Worst | Fit 3 fields (20 fps) | Fit 2 fields (30 fps) |
 |---|---|---|---|---|---|
-| 7 | 6809 | 47,602 | 175,941 | 94.7% | 71.4% |
-| 7 | 6309 | 37,801 | 133,005 | 98.9% | 87.7% |
-| 4 | 6809 | 45,268 | 108,738 | 99.5% | 85.3% |
-| 4 | 6309 | 36,401 | 80,736 | 100% | 97.6% |
+| 7 | 6809 | 49,002 | 179,674 | 93.9% | 68.5% |
+| 7 | 6309 | 37,801 | 134,872 | 98.7% | 86.5% |
+| 4 | 6809 | 46,202 | 113,405 | 99.3% | 82.2% |
+| 4 | 6309 | 36,868 | 82,603 | 100% | 97.1% |
 
-v1.0.0. The slowest poses all look along the long corridor in row 1 of the map, where a deep view sees nearly every cell. v0.6.0 measured, in the same order, medians of 48,535, 38,268, 46,202 and 36,868 and worst poses of 177,341, 134,406, 109,671 and 81,670 cycles; depth 5 (v0.6.0 only) 47,602 / 134,872 on a 6809 and 37,801 / 103,137 on a 6309. Grid poses gain only about 1% from the [corners](#corners-v100) fix, because standing in a cell's centre facing along an axis rarely leaves an opening just behind a corner.
+v1.0.0. The slowest poses all look along the long corridor in row 1 of the map, where a deep view sees nearly every cell. v0.6.0 measured, in the same order, medians of 48,535, 38,268, 46,202 and 36,868 and worst poses of 177,341, 134,406, 109,671 and 81,670 cycles; depth 5 (v0.6.0 only) 47,602 / 134,872 on a 6809 and 37,801 / 103,137 on a 6309. Before the [blank-frame](#blank-frames-near-walls-and-doorways-v100) fix, the same build measured medians of 47,602, 37,801, 45,268 and 36,401 and worst poses of 175,941, 133,005, 108,738 and 80,736: the corners fix gains grid poses about 1% (standing in a cell's centre facing along an axis rarely leaves an opening just behind a corner), and the blank-frame fix costs 1-4%.
 
 T leaves out the text, so the rates were also run as the program runs them, text included, 240 fields at each of the 30 slowest poses and 30 random ones (depth 4, v1.0.0, `run.py rates`):
 
 | CPU | Rate | Slowest 30 poses | Random 30 poses |
 |---|---|---|---|
-| 6809 | 20 fps | 320 of 2,279 frames late | none late (2,397) |
-| 6809 | **15 fps** | **none late** (1,798 frames) | none late (1,799) |
-| 6309 | 30 fps | 1,150 of 3,008 late | 14 of 3,588 late |
-| 6309 | **20 fps** | **none late** (2,399 frames) | none late (2,399) |
+| 6809 | 20 fps | 411 of 2,254 frames late | none late (2,400) |
+| 6809 | **15 fps** | **none late** (1,799 frames) | none late (1,800) |
+| 6309 | 30 fps | 1,198 of 2,984 late | 9 of 3,595 late |
+| 6309 | **20 fps** | **none late** (2,400 frames) | none late (2,400) |
 
 So with a view 4 cells deep, every pose of this map fits in four fields on a 6809 and three on a 6309, and with the text as well, 15 frames a second on a 6809 and 20 on a 6309 lost no frames at the slowest poses. Measured in XRoar; a different map with longer open views would need checking again (`run.py grid`).
 
@@ -429,12 +443,12 @@ Frame rates were counted from the program's own flips over 240 fields. With two 
 
 | View | 6809 cycles per frame | 6309 cycles per frame | 6809 fps, 3 / 2 buffers | 6309 fps, 3 / 2 buffers |
 |---|---|---|---|---|
-| Start: cell (1,1), facing north up a corridor | 74,670 | 55,069 | 23.5 / 19.7 | 31.8 / 29.7 |
-| Cell (7,4), turned to 200 (the picture at the top of the README) | 74,670 | 55,069 | 23.5 / 19.7 | 32.2 / 29.7 |
+| Start: cell (1,1), facing north up a corridor | 76,536 | 56,002 | 23.0 / 19.7 | 31.5 / 29.7 |
+| Cell (7,4), turned to 200 (the picture at the top of the README) | 76,070 | 55,535 | 23.1 / 19.7 | 31.8 / 29.7 |
 
-v0.8.0 took 94,737 (6809) and 67,669 (6309) at the start view, at 18.2 and 25.5 frames a second with three buffers, and the same cycles as now at cell (7,4). The start view is faster because the window through an opening is now exactly the opening (see [Corners](#corners-v100)): openings hidden just behind a corner no longer lead the renderer into cells whose walls are then clipped away. The view at cell (7,4) had no such openings. Its frame rates rose a little (6809: 23.1 → 23.5) from redrawing only the FPS figure.
+v0.8.0 took 94,737 (6809) and 67,669 (6309) at the start view, at 18.2 and 25.5 frames a second with three buffers, and 74,670 and 55,069 at cell (7,4). The start view is faster because the window through an opening is now exactly the opening (see [Corners](#corners-v100)): openings hidden just behind a corner no longer lead the renderer into cells whose walls are then clipped away. The view at cell (7,4) had no such openings. The fix for [blank frames](#blank-frames-near-walls-and-doorways-v100) costs about 2.5%: the same build without it measured 74,670 at both views on a 6809 (55,069 on a 6309), with the same pictures.
 
-The 6309 saves 26%, mostly from `MULD` and `DIVQ` in projecting and clipping.
+The 6309 saves 26-27%, mostly from `MULD` and `DIVQ` in projecting and clipping.
 
 ### Where the time goes (P)
 
@@ -451,8 +465,8 @@ Cycles per frame from the P key, v1.0.0 (smooth mode), in XRoar 1.13.1. The obje
 | Cube, zoom 3 | 6809 | 26,484 | 7,000 (26%) | 11,317 (43%) | 8,167 (31%) | 8,167 |
 | Icosahedron, zoom 3 | 6809 | 42,001 | 6,883 (16%) | 18,084 (43%) | 17,034 (41%) | 16,800 |
 | Dodecahedron, zoom 3 | 6809 | 38,851 | 6,883 (18%) | 14,350 (37%) | 17,618 (45%) | 17,384 |
-| Maze, start | 6809 | 75,020 | 9,451 (13%) | 14,468 (19%) | 51,101 (68%) | 50,985 |
-| Maze, cell (7,4) | 6809 | 74,786 | 9,567 (13%) | 12,484 (17%) | 52,735 (71%) | 52,735 |
+| Maze, start | 6809 | 76,653 | 9,450 (12%) | 14,467 (19%) | 52,736 (69%) | 52,619 |
+| Maze, cell (7,4) | 6809 | 76,420 | 9,568 (13%) | 12,368 (16%) | 54,484 (71%) | 54,485 |
 | Cube, zoom 1 | 6309 | 16,334 | 2,917 (18%) | 6,534 (40%) | 6,883 (42%) | 6,766 |
 | Icosahedron, zoom 1 | 6309 | 27,534 | 2,917 (11%) | 10,384 (38%) | 14,233 (52%) | 14,117 |
 | Dodecahedron, zoom 1 | 6309 | 26,367 | 2,916 (11%) | 8,750 (33%) | 14,701 (56%) | 14,700 |
@@ -462,8 +476,8 @@ Cycles per frame from the P key, v1.0.0 (smooth mode), in XRoar 1.13.1. The obje
 | Cube, zoom 3 | 6309 | 22,517 | 6,417 (28%) | 9,217 (41%) | 6,883 (31%) | 6,766 |
 | Icosahedron, zoom 3 | 6309 | 35,118 | 6,301 (18%) | 14,584 (42%) | 14,233 (41%) | 14,000 |
 | Dodecahedron, zoom 3 | 6309 | 32,668 | 6,301 (19%) | 11,551 (35%) | 14,816 (45%) | 14,700 |
-| Maze, start | 6309 | 55,419 | 8,634 (16%) | 12,251 (22%) | 34,534 (62%) | 34,418 |
-| Maze, cell (7,4) | 6309 | 55,069 | 8,751 (16%) | 10,501 (19%) | 35,817 (65%) | 35,818 |
+| Maze, start | 6309 | 56,119 | 8,634 (15%) | 12,251 (22%) | 35,234 (63%) | 35,001 |
+| Maze, cell (7,4) | 6309 | 55,769 | 8,751 (16%) | 10,617 (19%) | 36,401 (65%) | 36,518 |
 
 What this says:
 
@@ -557,6 +571,7 @@ The cycle savings are modest (2-6%), from the cheaper line setup. The large chan
 - **Real hardware:** one timing comparison so far, the P profile on a 6309 (see [On a real CoCo 3](#on-a-real-coco-3)), which matched XRoar to within one field. v0.6.0's grid mode, view depth and fixed rates have run on the same machine, but without figures recorded. v1.0.0 (corners, zoom, the fence, the new status lines) hasn't run on real hardware yet. The line test, T timings and frame rates haven't been measured on real hardware, nor anything on a 6809, and 29,868 cycles per field is still an assumption.
 - With three buffers, frames are shown for one field or two, unevenly. Whether that judder shows on a real screen hasn't been looked at.
 - **The maze's maths, still.** The rest of a maze frame (P) is about 51,000-53,000 cycles on a 6809 in the two benchmark views (v1.0.0, smooth mode). The call counts above (measured on v0.6.0) account for the projections and lookups; most of the rest is the portal walk itself (visiting cells, corner flags from the map, ordering and clipping walls). That's where a 6809 would have to get faster to hold 20 frames a second in every pose at depth 4, or 30 at all.
+- **Camera precision in the maze:** `campre` uses the camera's position in whole units, so a very near corner can be a few pixels off where exact maths puts it, and one at the screen edge can be missing for a frame (see [Blank frames](#blank-frames-near-walls-and-doorways-v100)).
 - **Map lookups:** `cellat` is called about 105 times a frame (about 5,000 cycles on a 6809). Wall and corner flags worked out in advance per cell would cut most of them.
 - **The objects' maths:** 41-56% of the icosahedron's and dodecahedron's frames, the same cycles at every zoom.
 - Every line is drawn with OR, so erasing clears the objects' whole box (10-28% of an object's frame since v1.0.0, a quarter to a third before). Erasing only the bytes each line touched isn't written yet.
