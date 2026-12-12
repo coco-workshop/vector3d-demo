@@ -290,11 +290,11 @@ What this says:
 
 ### On a real CoCo 3
 
-The P profile was run on a real CoCo 3 with a 6309 on 11 December 2026 (v0.5.0), and photographed:
+The P profile was run on an original Tandy CoCo 3 (GIME87) with a 6309 on 11 December 2026 (v0.5.0), and photographed:
 
 | Maze start view, 6309 | Pass 1 (T) | Clear | Lines | Rest |
 |---|---|---|---|---|
-| Real CoCo 3 | 67,786 | 8,867 | 12,951 | 45,968 |
+| Tandy CoCo 3, GIME87 | 67,786 | 8,867 | 12,951 | 45,968 |
 | XRoar 1.13.1 | 67,786 | 8,867 | 12,834 | 46,085 |
 
 Pass 1 and clearing are identical. Of the four passes, only pass 3 (no line drawing) differs, by one field over 256 frames: 117 cycles per frame, about 0.2%. So, for this program, XRoar's timing matches the real machine to within what P can resolve.
@@ -305,7 +305,7 @@ What this doesn't show: both sides turn fields into cycles with the same 29,868 
 
 | Real CoCo 3, maze start view | Real CoCo 3, cube turned by hand |
 |---|---|
-| ![P result for the maze start view on a real CoCo 3 with a 6309](images/real-maze-6309.jpg) | ![P result for the cube on a real CoCo 3 with a 6309](images/real-cube-6309.jpg) |
+| ![P result for the maze start view on a Tandy CoCo 3 (GIME87) with a 6309](images/real-maze-6309.jpg) | ![P result for the cube on a Tandy CoCo 3 (GIME87) with a 6309](images/real-cube-6309.jpg) |
 
 ### v0.4.1 against v0.4.0 and v0.3.0
 

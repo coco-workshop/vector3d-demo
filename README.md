@@ -63,7 +63,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 
 ## Results so far
 
-Measured for v0.5.0 in XRoar's emulation, at 1.79 MHz. On a real CoCo 3 with a 6309, the P profile of the maze matched XRoar to within one field (see [docs/TECHNICAL.md](docs/TECHNICAL.md#on-a-real-coco-3)); nothing else has been measured on real hardware yet. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
+Measured for v0.5.0 in XRoar's emulation, at 1.79 MHz. On an original Tandy CoCo 3 (GIME87, 6309), the P profile of the maze matched XRoar to within one field (see [docs/TECHNICAL.md](docs/TECHNICAL.md#on-a-real-coco-3)); nothing else has been measured on real hardware yet. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
 
 | | 6809 | 6309 (native mode) |
 |---|---|---|
