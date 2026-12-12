@@ -147,6 +147,9 @@ gpbase	rmb	2		; table of this frame's pose
 gpa	rmb	2		; last two points looked up (0 = none)
 gpb	rmb	2
 maxd	rmb	1		; maze: portal recursion depth (7, 5, 4, 3)
+helpfor	rmb	1		; the demo (1-3) the help page was opened from
+m1done	rmb	1		; the line test has results to show again
+clrt	rmb	2		; line test: ticks for 256 clears
 gu	rmb	1		; table building
 gv	rmb	1
 DPEND	equ	*
@@ -163,6 +166,17 @@ GENEND	equ	*
 	org	$4200
 start	orcc	#$50
 	lds	#$0E00
+; The help pages are loaded at HELPLD, in the BASIC RAM the screen
+; buffers will use; copy them to HELPRUN (block $34, above the grid
+; pose tables) before anything else touches that memory.
+	lda	#$34
+	sta	$FFA5
+	ldx	#HELPLD
+	ldu	#HELPRUN
+@h	ldd	,x++
+	std	,u++
+	cmpx	#helpend
+	blo	@h
 	clra
 	tfr	a,dp
 	ldx	#0
@@ -254,7 +268,9 @@ mainlp	jsr	unpatch		; a profile cut short by BREAK leaves no RTS behind
 	lbeq	m1
 	cmpa	#2
 	lbeq	m2
-	jmp	m3
+	cmpa	#3
+	lbeq	m3
+	jmp	m4
 
 ; ---------------------------------------------------------------- IRQ
 irq	lda	$FF02
@@ -332,7 +348,17 @@ globkeys
 @set	sta	<mode
 	andcc	#$FB		; Z clear = mode changed
 	rts
-@c	lda	<press+2
+@c	lda	<press+3
+	bita	#$02		; 'K': this demo's keys
+	beq	@c2
+	lda	<mode
+	beq	@c2
+	cmpa	#4
+	bhs	@c2
+	sta	<helpfor
+	lda	#4
+	bra	@set
+@c2	lda	<press+2
 	bita	#$01		; 'B'
 	beq	@d
 	com	<rbars
@@ -575,9 +601,9 @@ timeline
 ; maze bottom row: timing result and keys
 t_mt	fcc	/T/
 	fcb	0
-t_mk	fcc	/ CYC  V/
+t_mk	fcc	/ CYC V/
 	fcb	0
-t_mk2	fcc	/  BREAK MENU/
+t_mk2	fcc	/ K KEYS BREAK MENU/
 	fcb	0
 mzline	ldx	#BUF+23*256
 	tst	<pdone
@@ -588,8 +614,12 @@ mzline	ldx	#BUF+23*256
 	std	<mr
 	ldd	<fcyc+2
 	std	<mr+2
-	jsr	p32
-	ldy	#t_mk		; " CYC  V7  BREAK MENU": V = view depth
+	lda	#6
+	pshs	x
+	jsr	fmt32
+	puls	x
+	jsr	prt
+	ldy	#t_mk		; " CYC V7 K KEYS BREAK MENU": V = view depth
 	jsr	prt
 	lda	<maxd
 	adda	#'0'
@@ -1320,6 +1350,152 @@ vfull	lda	#175
 ENDCODE	equ	*
 	ifgt	ENDCODE-$5FF0
 	error	"code overlaps the frame buffer window"
+	endc
+
+; ------------------------------------------------------- help pages
+; Loaded at HELPLD (free BASIC RAM at load time) and copied at start-up
+; to HELPRUN, the 2K above the grid pose tables in block $34; there is
+; no room for them below the screen window.
+HELPLD	equ	$6000
+HELPRUN	equ	$B800
+	org	HELPLD
+; help pages (key K in each demo): row, text, 0 ... $FF
+; 32 characters a row at most; row 23 is the same on every page
+hp1
+	fcb	0
+	fcc	"LINE TEST - KEYS"
+	fcb	0
+	fcb	2
+	fcc	"DRAWS 32 LINES OF EACH KIND,"
+	fcb	0
+	fcb	3
+	fcc	"64 TIMES OVER, AND SHOWS THE"
+	fcb	0
+	fcb	4
+	fcc	"CYCLES PER PIXEL. THEN TIMES"
+	fcb	0
+	fcb	5
+	fcc	"256 SCREEN CLEARS."
+	fcb	0
+	fcb	7
+	fcc	"SPACE  RUN THE TEST AGAIN"
+	fcb	0
+	fcb	8
+	fcc	"B      RASTER BARS IN THE BORDER"
+	fcb	0
+	fcb	23
+	fcc	"ANY KEY: BACK      BREAK: MENU"
+	fcb	0
+	fcb	$FF
+hp2
+	fcb	0
+	fcc	"OBJECTS - KEYS"
+	fcb	0
+	fcb	2
+	fcc	"SPACE  NEXT OBJECT"
+	fcb	0
+	fcb	3
+	fcc	"ARROWS TURN IT: LEFT/RIGHT SPIN,"
+	fcb	0
+	fcb	4
+	fcc	"       UP/DOWN TIP. STOPS THE"
+	fcb	0
+	fcb	5
+	fcc	"       AUTOMATIC SPIN"
+	fcb	0
+	fcb	6
+	fcc	"A      AUTOMATIC SPIN ON/OFF"
+	fcb	0
+	fcb	7
+	fcc	"H      HIDDEN LINES / WIREFRAME"
+	fcb	0
+	fcb	8
+	fcc	"E      ERASE THE WHOLE AREA OR"
+	fcb	0
+	fcb	9
+	fcc	"       ONLY THE ROWS LAST DRAWN"
+	fcb	0
+	fcb	10
+	fcc	"D      3 OR 2 BUFFERS"
+	fcb	0
+	fcb	11
+	fcc	"F      FRAME RATE: FREE, 60, 30,"
+	fcb	0
+	fcb	12
+	fcc	"       20 OR 15 FRAMES A SECOND"
+	fcb	0
+	fcb	13
+	fcc	"T      TIME 64 FRAMES: CYCLES"
+	fcb	0
+	fcb	14
+	fcc	"       PER FRAME ON LINE 3"
+	fcb	0
+	fcb	15
+	fcc	"P      TIME EACH STAGE: CLEAR,"
+	fcb	0
+	fcb	16
+	fcc	"       LINES, REST (4 X 256)"
+	fcb	0
+	fcb	17
+	fcc	"B      RASTER BARS IN THE BORDER"
+	fcb	0
+	fcb	23
+	fcc	"ANY KEY: BACK      BREAK: MENU"
+	fcb	0
+	fcb	$FF
+hp3
+	fcb	0
+	fcc	"MAZE - KEYS"
+	fcb	0
+	fcb	2
+	fcc	"ARROWS SMOOTH: WALK AND TURN"
+	fcb	0
+	fcb	3
+	fcc	"       GRID: STEP ONE CELL OR"
+	fcb	0
+	fcb	4
+	fcc	"       TURN 90 DEGREES"
+	fcb	0
+	fcb	5
+	fcc	"G      SMOOTH OR GRID STEPS"
+	fcb	0
+	fcb	6
+	fcc	"V      VIEW DEPTH: 7, 5, 4 OR 3"
+	fcb	0
+	fcb	7
+	fcc	"       CELLS (V7 ON LAST LINE)"
+	fcb	0
+	fcb	8
+	fcc	"D      3 OR 2 BUFFERS"
+	fcb	0
+	fcb	9
+	fcc	"F      FRAME RATE: FREE, 60, 30,"
+	fcb	0
+	fcb	10
+	fcc	"       20 OR 15 FRAMES A SECOND"
+	fcb	0
+	fcb	11
+	fcc	"T      TIME 64 FRAMES: CYCLES"
+	fcb	0
+	fcb	12
+	fcc	"       PER FRAME ON LAST LINE"
+	fcb	0
+	fcb	13
+	fcc	"P      TIME EACH STAGE: CLEAR,"
+	fcb	0
+	fcb	14
+	fcc	"       LINES, REST (4 X 256)"
+	fcb	0
+	fcb	15
+	fcc	"B      RASTER BARS IN THE BORDER"
+	fcb	0
+	fcb	23
+	fcc	"ANY KEY: BACK      BREAK: MENU"
+	fcb	0
+	fcb	$FF
+helpend	equ	*
+	ifgt	helpend-HELPLD-$800
+	error	"help pages don't fit in the 2K at HELPRUN"
 	endc
 
 ; LOADM starts the program by itself: the last segment puts a jump in

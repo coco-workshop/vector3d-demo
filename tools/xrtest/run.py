@@ -147,6 +147,9 @@ def pics():
             d.profile()
             d.ticks(300)
             png(d.fb(), os.path.join(out, 'profile.png'))
+            d.wb(S['helpfor'], 2)               # the objects' help page (K)
+            d.mode(4)
+            png(d.fb(), os.path.join(out, 'help.png'))
             d.wb(S['gmode'], 255)               # grid mode, depth 4, 20 fps
             d.wb(S['maxd'], 4)
             d.mode(3, nbuf=3, frate=3)

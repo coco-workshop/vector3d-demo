@@ -62,6 +62,10 @@ t_oc	fcc	/C   LINE COLOUR/
 	fcb	0
 t_ob	fcc	/B   RASTER BARS/
 	fcb	0
+t_of	fcc	/F   FRAME RATE/
+	fcb	0
+t_okk	fcc	/IN A DEMO, K SHOWS ITS KEYS/
+	fcb	0
 t_ok	fcc	/BREAK GOES BACK TO THIS MENU/
 	fcb	0
 t_os	fcc	"3D VECTOR PROOF OF CONCEPT"
@@ -105,6 +109,12 @@ m0	jsr	enterdb
 	TXT	4,17
 	ldy	#t_ob
 	jsr	prt
+	TXT	4,18
+	ldy	#t_of
+	jsr	prt
+	TXT	0,20
+	ldy	#t_okk
+	jsr	prt
 	TXT	0,21
 	ldy	#t_ok
 	jsr	prt
@@ -128,7 +138,7 @@ t_m1n	fcc	/64 PASSES X 32 LINES PER SET/
 	fcb	0
 t_m1n2	fcc	/CYC.PX INCLUDES PER-LINE SETUP/
 	fcb	0
-t_keys	fcc	/SPACE RUN AGAIN/
+t_keys	fcc	/SPACE RUN AGAIN  K KEYS/
 	fcb	0
 t_m1k	fcc	/BREAK MENU/
 	fcb	0
@@ -180,6 +190,18 @@ m1	jsr	enterdb
 	ldd	<tick
 	subd	<ftick
 	std	<tmp
+	std	<clrt
+	lda	#1
+	sta	<m1done
+	bra	m1res
+
+; back from the help page: show the last results again, don't re-run
+m1show	jsr	enterdb
+	lda	#BLKA
+	sta	$FFA3
+	ldd	<clrt
+	std	<tmp
+m1res
 ; results: name, ticks, cycles per pixel*10 = ticks*4667/pixels
 	jsr	clearall
 	TXT	0,0
@@ -283,7 +305,7 @@ t_hand	fcc	/HAND/
 	fcb	0
 t_m2k	fcc	/ARROWS TURN  A SPIN  D BUFFERS/
 	fcb	0
-t_m2l	fcc	/SPC OBJ E H T P  BREAK MENU/
+t_m2l	fcc	/SPC OBJ  K KEYS  BREAK MENU/
 	fcb	0
 
 m2	jsr	enterdb
@@ -1890,3 +1912,45 @@ scr	rmb	64
 vis	rmb	32
 tabC	rmb	32
 tabS	rmb	32
+
+; =========================================================== mode 4
+; Help: the keys of the demo it was opened from (K). Any key goes back
+; to that demo, BREAK to the menu.
+m4	jsr	enterdb
+	lda	#BLKA
+	sta	$FFA3
+	ldx	#hpages
+	lda	<helpfor
+	deca
+	lsla
+	ldy	a,x
+	leay	HELPRUN-HELPLD,y	; the pages are copied there at start-up
+@r	lda	,y+		; row, text, 0 ... $FF
+	cmpa	#$FF
+	beq	@w
+	adda	#BUF/256
+	clrb
+	tfr	d,x
+	jsr	prt
+	bra	@r
+@w	jsr	scankeys
+	lda	<press+2
+	bita	#$40		; BREAK: the menu
+	beq	@a
+	clr	<mode
+	jmp	mainlp
+@a	ldx	#press		; any other key: back
+	ldb	#8
+@o	lda	,x+
+	bne	@b
+	decb
+	bne	@o
+	bra	@w
+@b	lda	<helpfor
+	sta	<mode
+	cmpa	#1
+	lbne	mainlp
+	tst	<m1done		; line test: show its results again
+	lbeq	mainlp
+	jmp	m1show
+hpages	fdb	hp1,hp2,hp3

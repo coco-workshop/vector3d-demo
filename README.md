@@ -16,6 +16,7 @@ It runs on any CoCo 3 with 128K or more, on a 6809 or a 6309. A 6309 is found by
 | ![A cube](docs/images/cube.png) | ![The maze](docs/images/maze.png) |
 | ![A dodecahedron, hidden lines removed](docs/images/dodeca.png) | ![The same, as a wireframe](docs/images/dodeca-wire.png) |
 | ![The maze in grid mode, 4 cells deep, fixed at 20 frames a second](docs/images/grid.png) | ![The P profile of the cube](docs/images/profile.png) |
+| ![The objects demo's key page (K)](docs/images/help.png) | |
 
 ## What's in it
 
@@ -49,6 +50,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 
 | Key | Where | What it does |
 |---|---|---|
+| `K` | each demo | a page listing that demo's keys and what they do; any key goes back, BREAK to the menu |
 | `1` `2` `3` | anywhere | line test, objects, maze |
 | `BREAK` | anywhere | back to the main menu (`Esc` in XRoar) |
 | `C` | anywhere | change the line colour (green, white, yellow, cyan) |
@@ -69,7 +71,7 @@ It doesn't go back to BASIC: press reset when you've finished.
 
 ## Results so far
 
-Measured for v0.6.0 in XRoar's emulation, at 1.79 MHz. On an original Tandy CoCo 3 (GIME87, 6309), the P profile of the maze matched XRoar to within one field (see [docs/TECHNICAL.md](docs/TECHNICAL.md#on-a-real-coco-3)); nothing else has been measured on real hardware yet. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
+Measured for v0.6.0 in XRoar's emulation, at 1.79 MHz (v0.7.0 adds the key pages and measures the same to within one timer step; the grid sweep at depth 4 was re-run on it and gave the same figures). On an original Tandy CoCo 3 (GIME87, 6309), the P profile of the maze matched XRoar to within one field (see [docs/TECHNICAL.md](docs/TECHNICAL.md#on-a-real-coco-3)); nothing else has been measured on real hardware yet. The full tables, and what each figure includes, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#results).
 
 | | 6809 | 6309 (native mode) |
 |---|---|---|

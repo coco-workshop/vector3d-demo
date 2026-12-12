@@ -2,6 +2,13 @@
 
 All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
+## v0.7.0 - 2026-12-12
+
+- **Key pages (K):** in each demo, K shows a page of that demo's keys and what they do. Any key goes back (the line test shows its last results instead of running again), BREAK to the menu. The menu lists F and says that K shows each demo's keys; the demos' bottom lines say "K KEYS".
+- The pages are loaded at $6000 and copied at start-up to $B800-$BFFF (block $34, above the grid pose tables); 772 bytes of RAM are left below the screen window.
+- The maze's bottom line shows the timing in 6 digits to make room: `T 94737 CYC V7 K KEYS BREAK MENU`.
+- Timings are the same as v0.6.0 to within one timer step. Pictures re-taken, with a new one of a key page.
+
 ## v0.6.0 - 2026-12-12
 
 - **Grid mode (key G)** in the maze: the arrows step one cell or turn 90°, each in 4 frames. Smooth movement is still there.

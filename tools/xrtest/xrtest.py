@@ -195,7 +195,7 @@ class Demo:
             put(S['nbuf'], nbuf)
         if frate is not None:
             put(S['frate'], frate)
-        self.jump([S['m0'], S['m1'], S['m2'], S['m3']][m], sp=0x0E00, cc=0x80)
+        self.jump([S['m0'], S['m1'], S['m2'], S['m3'], S.get('m4')][m], sp=0x0E00, cc=0x80)
         self.ticks(90)
 
     def view(self, x, z, yaw):
