@@ -2,6 +2,10 @@
 
 All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
+## Unreleased
+
+- Docs: the P key has been tried by hand, in XRoar and on a real CoCo 3.
+
 ## v0.5.0 - 2026-12-11
 
 - **Per-stage timing, key P** (objects and maze): four timed passes of 256 frames with clearing and line drawing switched on and off, giving the cycles per frame for clearing, drawing lines and the rest. The result replaces the timing line until T is pressed. A stage is switched off by writing `RTS` over its first byte for the pass, so normal frames don't pay for it. Uses 447 bytes; 1,943 bytes of RAM are left below the screen window.
