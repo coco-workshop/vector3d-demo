@@ -32,7 +32,7 @@ The frame rate can be left free or fixed at 60, 30, 20 or 15 frames a second (F)
 
 **You need** a CoCo 3 with 128K or more, and a disk drive, CoCoSDC or emulator.
 
-1. Download [release/vector3d.dsk](release/vector3d.dsk).
+1. Download [release/VECTOR3D.DSK](release/VECTOR3D.DSK).
 2. Put it in drive 0:
    - **XRoar:** choose a CoCo 3 and insert it in drive 1 (XRoar counts from 1). For a 6309, start XRoar with `-machine-cpu 6309`.
    - **VCC:** insert it in the FD-502's drive 0.
@@ -106,7 +106,7 @@ You need [lwtools](http://www.lwtools.ca/) (lwasm 4.25 was used) and Python 3. T
 make
 ```
 
-This writes `build/VECTOR3D.BIN` and `build/vector3d.dsk`.
+This writes `build/VECTOR3D.BIN` and `build/VECTOR3D.DSK`.
 
 To check the pictures and re-measure everything in XRoar (`make check`, `make bench`, `make pics`), see [docs/TESTING.md](docs/TESTING.md).
 

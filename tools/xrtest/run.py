@@ -26,7 +26,7 @@ from xrtest import Demo, png
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 BUILD = os.path.join(ROOT, 'build')
-DSK = os.path.join(BUILD, 'vector3d.dsk')
+DSK = os.path.join(BUILD, 'VECTOR3D.DSK')
 
 
 def cpus(arg):

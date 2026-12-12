@@ -25,7 +25,7 @@ The first major version. v0.8.0 was never released; its changes are listed here 
 - **Keys that say what they do:** R for raster bars (was B), B for buffers (was D), O for the next object (was SPACE; SPACE still runs the line test again). The menu, the bottom rows and the help pages say so.
 - **Help on H or ENTER** in each demo, instead of K. Any key, BREAK included, goes back to the demo. The pages list every key that works in that demo, now including Z, C, 1 2 3 and BREAK.
 - **W** switches the objects between wireframe and hidden lines (was H). **Fix:** the wireframe could never be turned on: the setting starts at 1 and the key flipped all its bits, giving $FE, which still meant hidden lines removed. The test scripts set it to $FF and so hid the bug; they now set 1. Found by Daniel, pressing W on a test disk.
-- **Program file renamed** to `VECTOR3D.BIN`: load it with `LOADM"VECTOR3D"`. The release files are `release/VECTOR3D.BIN` and `release/vector3d.dsk`.
+- **Program file renamed** to `VECTOR3D.BIN`: load it with `LOADM"VECTOR3D"`. The release files are `release/VECTOR3D.BIN` and `release/VECTOR3D.DSK`. Both release file names are in capitals.
 
 **Tests and docs**
 
