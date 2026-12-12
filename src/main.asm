@@ -179,6 +179,9 @@ bxend	rmb	2		; BUF + first column + width: a row's end
 bcnt	rmb	1		; boxclr: rows left
 fpsd	rmb	1		; FPS figure alone needs redrawing in this many buffers
 fpsat	rmb	2		; its screen address (set by a full text redraw)
+dirlast	rmb	1		; maze: compass point last drawn (0-7)
+dird	rmb	1		; maze: compass needs redrawing in this many buffers
+dirat	rmb	2		; its screen address
 DPEND	equ	*
 
 ; ---------------------------------------------------------------- code
@@ -1273,13 +1276,14 @@ status	ldy	#t_bufl
 	adda	#'0'
 	jmp	pchr
 
-; ", FPS:58.1" at X, always last on its row. Notes where the figure
-; goes, so that when only the figure changes it can be redrawn alone.
+; ", FPS:58.1" at X. Notes where the figure goes, so that when only the
+; figure changes it can be redrawn alone. Returns with X at the figure
+; (it is always 4 characters wide: step over it to print after it).
 pfpsl	ldy	#fpst
 	jsr	prt
 	stx	<fpsat
-; the FPS figure at X: "58.1" or "9.5" then spaces to 4 characters, so
-; a shorter figure leaves no old digit behind. Each character overwrites
+; the FPS figure at X: "58.1" or " 9.5", always 4 characters, so a
+; shorter figure leaves no old digit behind and what follows stays put. Each character overwrites
 ; its whole cell, so nothing needs clearing. Digits by subtraction (fps10
 ; is at most 600): a few hundred cycles, not a 32-bit division per digit.
 pfpsv	pshs	x
@@ -1297,31 +1301,75 @@ pfpsv	pshs	x
 	inca
 	bra	@u
 @p	pshs	b
-	ldb	<dig
-	beq	@n
 	pshs	a
-	tfr	b,a
+	lda	<dig		; tens, or a space: always 4 characters, so
+	beq	@sp		; whatever follows stays put
 	adda	#'0'
-	jsr	pchr
+	bra	@tp
+@sp	lda	#' '
+@tp	jsr	pchr
 	puls	a
-@n	jsr	pchr
+	jsr	pchr		; ones
 	lda	#'.'
 	jsr	pchr
 	puls	a
 	adda	#'0'
+	jsr	pchr		; tenths
+	puls	x,pc
+
+; maze: "DIR:NE" at X - the compass point the camera faces. Yaw 0 is
+; north (+z), 64 east (+x), 128 south, 192 west; each point covers 32
+; steps of yaw (45 degrees), centred on it. Notes where the 2 letters go
+; and which point is shown, so that a change can be drawn in place.
+t_dir	fcc	/DIR:/
+	fcb	0
+dirtxt	fcc	/N NEE SES SWW NW/
+pdir	ldy	#t_dir
+	jsr	prt
+	stx	<dirat
+; the compass point at X, 2 characters (padded), and remember it
+pdirv	lda	<yaw
+	adda	#16		; round to the nearest point
+	lsra
+	lsra
+	lsra
+	lsra
+	lsra			; 0-7
+	sta	<dirlast
+	lsla
+	ldy	#dirtxt
+	leay	a,y
+	lda	,y+
 	jsr	pchr
-	tst	<dig
-	bne	@x
-	lda	#' '		; 3 characters: pad to 4
-	jsr	pchr
-@x	puls	x,pc
+	lda	,y
+	jmp	pchr
+
+; maze, frames without a full text redraw: if the compass point has
+; changed, redraw just it, in each buffer in turn (as the FPS figure)
+dironly	lda	<yaw
+	adda	#16
+	lsra
+	lsra
+	lsra
+	lsra
+	lsra
+	cmpa	<dirlast
+	beq	@c
+	ldb	<nbuf		; changed: every buffer needs it
+	stb	<dird
+@c	tst	<dird
+	beq	@x
+	dec	<dird
+	ldx	<dirat
+	bra	pdirv
+@x	rts
 
 ; the FPS figure alone, in the buffer being drawn, if it's due
 fpsonly	tst	<fpsd
 	beq	@x
 	dec	<fpsd
 	ldx	<fpsat
-	bra	pfpsv
+	lbra	pfpsv
 @x	rts
 
 ; "CPU:6809" at X
@@ -1763,6 +1811,7 @@ ENDCODE	equ	*
 ; no room for them below the screen window.
 HELPLD	equ	$6000
 HELPRUN	equ	$B800
+HOFS	equ	HELPRUN-HELPLD	; where things loaded at HELPLD are at run time
 	org	HELPLD
 ; help pages (H or ENTER in each demo): row, text, 0 ... $FF
 ; 32 characters a row at most; row 23 is the footer
@@ -1930,6 +1979,50 @@ hp3
 	fcc	"PRESS ANY KEY TO GO BACK"
 	fcb	0
 	fcb	$FF
+; Menu and line-test texts: used rarely, so they live up here with the
+; help pages (copied to HELPRUN at start-up) rather than below the screen
+; window, where RAM is short. Code refers to them as label+HOFS, the
+; address they are copied to.
+t_ti	fcc	/VECTOR3D-DEMO /
+	fcb	0
+t_cp	fcc	/CPU:/
+	fcb	0
+t_nat	fcc	/, NATIVE MODE/
+	fcb	0
+t_o1	fcc	/1   LINE TEST/
+	fcb	0
+t_o2	fcc	/2   OBJECTS/
+	fcb	0
+t_o3	fcc	/3   MAZE/
+	fcb	0
+t_oc	fcc	/C   LINE COLOUR/
+	fcb	0
+t_ob	fcc	/R   RASTER BARS/
+	fcb	0
+t_of	fcc	/F   FRAME RATE/
+	fcb	0
+t_okk	fcc	/IN A DEMO, H OR ENTER SHOWS HELP/
+	fcb	0
+t_ok	fcc	/BREAK GOES BACK TO THIS MENU/
+	fcb	0
+t_os	fcc	"3D VECTOR PROOF OF CONCEPT"
+	fcb	0
+t_m1	fcc	/LINE TEST, /
+	fcb	0
+t_m1h	fcc	/SET      TICKS  CYC.PX/
+	fcb	0
+t_m1c	fcc	/CLEAR 6144B /
+	fcb	0
+t_cyc	fcc	/ CYCLES/
+	fcb	0
+t_m1n	fcc	/64 PASSES X 32 LINES PER SET/
+	fcb	0
+t_m1n2	fcc	/CYC.PX INCLUDES PER-LINE SETUP/
+	fcb	0
+t_keys	fcc	/SPACE:RUN AGAIN, H:HELP/
+	fcb	0
+t_m1k	fcc	/BREAK:MENU/
+	fcb	0
 helpend	equ	*
 	ifgt	helpend-HELPLD-$800
 	error	"help pages don't fit in the 2K at HELPRUN"

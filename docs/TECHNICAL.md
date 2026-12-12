@@ -31,11 +31,11 @@ The program takes the machine over from BASIC and never returns.
 | `$0167` | BASIC's print hook: `LOADM` puts a `JMP` here, which starts the program (the same trick as adventure-demo) |
 | `$0400-$0DFF` | stack (S starts at `$0E00`) |
 | `$0E00-$41FF` | generated code and tables (`src/gen.asm`): sine, row addresses, reciprocals, the font, unrolled clear and vertical-line code, the line routines, compiled objects, benchmark lines, the maze map |
-| `$4200-$5FB5` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas; 58 bytes are left before the guard |
+| `$4200-$5EB6` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas; 313 bytes are left before the guard |
 | `$5FF0-$5FFF` | guard: the band clear may write up to 6 bytes below the screen window |
 | `$6000-$7FFF` | the buffer being drawn, through MMU slot 3 (`$FFA3`): one of physical blocks `$30`, `$31` and `$32` |
-| `$6000-$6583` (load only) | the help pages (from v0.7.0), loaded by `LOADM` into free BASIC RAM and copied to `$B800` first thing at start-up; there's no room for them below the screen window |
-| `$B800-$BFFF` | the help pages at run time, in block `$34` (1,412 of 2,048 bytes used) |
+| `$6000-$66E7` (load only) | the help pages (from v0.7.0), and from v1.0.0 the menu's and the line test's texts (used rarely, and RAM below the screen window is short; code refers to them as `label+HOFS`), loaded by `LOADM` into free BASIC RAM and copied to `$B800` first thing at start-up; there's no room for them below the screen window |
+| `$B800-$BFFF` | the help pages at run time, in block `$34` (1,768 of 2,048 bytes used) |
 | `$C000-$DFFF` | grid pose tables 7-10 (from v1.0.0), in physical block `$35`, mapped through slot 6 (`$FFA6`) at start-up |
 | `$8000-$B7FF` | the maze's grid pose tables (from v0.6.0), in physical blocks `$33` and `$34`, mapped through slots 4 and 5 (`$FFA4`, `$FFA5`) at start-up. BASIC's RAM copy of its ROM normally sits there; the program doesn't use BASIC. Both blocks exist on a 128K machine |
 
@@ -64,7 +64,7 @@ A fixed rate is only steady if the slowest frame fits in N fields. For the maze,
 
 Text is 8×8 characters in a font of our own. It's drawn only when it changes, into each buffer in turn, and the 3D area avoids the text rows, so text normally costs nothing.
 
-The FPS figure changes every 32 frames, and until v1.0.0 that redrew all the text, in each of the three buffers in turn: clearing the text rows, printing every item, and turning the numbers into text with a 32-bit division per digit. Those three frames each took about 16,300 cycles longer in the maze on a 6809 (13,800 on a 6309), half a field on top of a frame of about 2.5, and about 32,400 longer for the objects (26,100 on a 6309), a whole extra field. In the maze that showed as a slight hitch every second or so; Daniel noticed it on the real CoCo 3. Now, when only the FPS figure has changed, `fpsonly` reprints just that figure where the last full redraw put it (`fpsat`). It's last on its row and padded with a space to 4 characters, so a shorter figure leaves nothing behind, and each character overwrites its whole cell, so nothing is cleared. Its digits come from subtracting 100s and 10s. Measured the same way (128 frames with it in every frame, against 128 with no text): about 700 cycles a frame in the maze on either CPU, and under 1,000 for the dodecahedron; one step of that measurement is 233 cycles. The in-place figure was checked against a full redraw pixel for pixel in all three buffers, for figures growing and shrinking (58.1, 9.9, 60.0, 0.5), in the objects and the maze on both CPUs. Everything else is still redrawn in full when it changes, which only happens after a key. In the objects mode the text is rows 0-23 and 168-191; in the maze, rows 0-7 and 184-191.
+The FPS figure changes every 32 frames, and until v1.0.0 that redrew all the text, in each of the three buffers in turn: clearing the text rows, printing every item, and turning the numbers into text with a 32-bit division per digit. Those three frames each took about 16,300 cycles longer in the maze on a 6809 (13,800 on a 6309), half a field on top of a frame of about 2.5, and about 32,400 longer for the objects (26,100 on a 6309), a whole extra field. In the maze that showed as a slight hitch every second or so; Daniel noticed it on the real CoCo 3. Now, when only the FPS figure has changed, `fpsonly` reprints just that figure where the last full redraw put it (`fpsat`). It's always 4 characters (a leading space for figures under 10), so a shorter figure leaves nothing behind and the compass after it in the maze stays put, and each character overwrites its whole cell, so nothing is cleared. Its digits come from subtracting 100s and 10s. Measured the same way (128 frames with it in every frame, against 128 with no text): about 700 cycles a frame in the maze on either CPU, and under 1,000 for the dodecahedron; one step of that measurement is 233 cycles. The in-place figure was checked against a full redraw pixel for pixel in all three buffers, for figures growing and shrinking (58.1, 9.9, 60.0, 0.5), in the objects and the maze on both CPUs. Everything else is still redrawn in full when it changes, which only happens after a key. In the objects mode the text is rows 0-23 and 168-191; in the maze, rows 0-7 and 184-191.
 
 ### On-screen status
 
@@ -76,12 +76,12 @@ Status text is written as `NAME:VALUE` pairs split by `, `:
 | Objects | 2 | `ERASE:FULL, WIRE:OFF, SPIN:MAN` (or `AUTO`) |
 | Objects | 3 | `CPU:6809, ZOOM:1, RATE:FREE` |
 | Objects | 22 | `T:24617` after T, or the P result |
-| Maze | 1 | `BUF:3, RATE:FREE, FPS:31.4` |
+| Maze | 1 | `BUF:3, FPS:31.4, DIR:NE`; with a fixed rate `BUF:3, RATE:30, FPS:31.4, DIR:NE` |
 | Maze | 24 | `T:55069, VIEW:7, SMOOTH, H:HELP` (`GRID` in grid mode), or the P result |
 | Line test | 1 | `LINE TEST, CPU:6809` |
 | Menu | 5 | `CPU:6309, NATIVE MODE` |
 
-FPS is always last on its row, so that it can be redrawn on its own (below). The key reminders at the bottom use the same form (`O:OBJ, H:HELP, BREAK:MENU`). The maze has only its top and bottom rows for text, so it leaves out the CPU (the menu shows it). The P result is too long for spaces after its commas: `T:22517,C:7700,L:7934,R:6883`.
+The FPS figure is always 4 characters (`FPS: 9.5`), so it can be redrawn on its own without moving anything after it (below). In the maze, `DIR:` is the compass point the camera faces (N, NE, E … NW; north is +z on the map, yaw 0), so that a wall filling the view up close doesn't leave you without your bearings. It is redrawn on its own too, when it changes: about 466 cycles in that frame on a 6809 and 233 on a 6309, measured the same way as the FPS figure. The maze's top row has no room for `RATE:FREE` as well as the compass, so it shows the rate only when it is fixed. The key reminders at the bottom use the same form (`O:OBJ, H:HELP, BREAK:MENU`). The maze has only its top and bottom rows for text, so it leaves out the CPU (the menu shows it). The P result is too long for spaces after its commas: `T:22517,C:7700,L:7934,R:6883`.
 
 ### The fence
 

@@ -19,6 +19,8 @@ The first major version. v0.8.0 was never released; its changes are listed here 
 
 **Screens and keys**
 
+- **Compass in the maze:** the top row says which way you face (`DIR:N`, `NE` … `NW`; north is +z on the map), so a wall filling the view up close doesn't leave you without your bearings. It's redrawn on its own when it changes (about 466 cycles on a 6809). The row is now `BUF:3, FPS:31.4, DIR:NE`, with `RATE:30, ` before FPS when the rate is fixed; FPS is always 4 characters (`FPS: 9.5`). To make room, the menu's and the line test's texts moved up next to the help pages (313 bytes are left below the screen window).
+
 - **Fix: a hitch about every second in the maze** (seen on the real CoCo 3). Each FPS update redrew all the status text in each buffer in turn, which cost about 16,300 cycles a frame in the maze on a 6809 and 32,400 for the objects, for three frames in a row. Now only the FPS figure is reprinted, in place: about 700 cycles. The cube now holds 59.7 fps (54-57 before). FPS is therefore last on its row; the maze's top row reads `BUF:3, RATE:FREE, FPS:31.4`.
 - **Status in `NAME:VALUE` form:** `OBJ:CUBE, BUF:3, FPS:58.1` / `ERASE:FULL, WIRE:OFF, SPIN:MAN` / `CPU:6809, ZOOM:1, RATE:FREE` in the objects; `BUF:3, RATE:FREE, FPS:31.4` and `T:74670, VIEW:7, SMOOTH, H:HELP` in the maze; the key reminders likewise. The objects' T and P results moved to the row above the keys.
 - **Keys that say what they do:** R for raster bars (was B), B for buffers (was D), O for the next object (was SPACE; SPACE still runs the line test again). The menu, the bottom rows and the help pages say so.

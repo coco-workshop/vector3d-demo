@@ -55,35 +55,12 @@ enterdb
 	clr	<fps10
 	clr	<fps10+1
 	clr	<fpsd
+	clr	<dird
 	lda	<nbuf
 	sta	<txtd
 	jmp	ratereset
 
 ; =========================================================== menu
-t_ti	fcc	/VECTOR3D-DEMO /
-	fcb	0
-t_cp	fcc	/CPU:/
-	fcb	0
-t_nat	fcc	/, NATIVE MODE/
-	fcb	0
-t_o1	fcc	/1   LINE TEST/
-	fcb	0
-t_o2	fcc	/2   OBJECTS/
-	fcb	0
-t_o3	fcc	/3   MAZE/
-	fcb	0
-t_oc	fcc	/C   LINE COLOUR/
-	fcb	0
-t_ob	fcc	/R   RASTER BARS/
-	fcb	0
-t_of	fcc	/F   FRAME RATE/
-	fcb	0
-t_okk	fcc	/IN A DEMO, H OR ENTER SHOWS HELP/
-	fcb	0
-t_ok	fcc	/BREAK GOES BACK TO THIS MENU/
-	fcb	0
-t_os	fcc	"3D VECTOR PROOF OF CONCEPT"
-	fcb	0
 
 ; The menu is drawn once, straight into buffer 0 (on show), then waits
 ; for keys. globkeys does all the work: 1, 2, 3 choose a demo.
@@ -91,15 +68,15 @@ m0	jsr	enterdb
 	lda	#BLKA
 	sta	$FFA3
 	TXT	0,1
-	ldy	#t_ti
+	ldy	#t_ti+HOFS
 	jsr	prt
 	ldy	#verstr
 	jsr	prt
 	TXT	0,2
-	ldy	#t_os
+	ldy	#t_os+HOFS
 	jsr	prt
 	TXT	0,4
-	ldy	#t_cp
+	ldy	#t_cp+HOFS
 	jsr	prt
 	ldy	#cpun
 	tst	<cpu
@@ -108,31 +85,31 @@ m0	jsr	enterdb
 @c	jsr	prt
 	tst	<cpu
 	beq	@m
-	ldy	#t_nat
+	ldy	#t_nat+HOFS
 	jsr	prt
 @m	TXT	4,8
-	ldy	#t_o1
+	ldy	#t_o1+HOFS
 	jsr	prt
 	TXT	4,10
-	ldy	#t_o2
+	ldy	#t_o2+HOFS
 	jsr	prt
 	TXT	4,12
-	ldy	#t_o3
+	ldy	#t_o3+HOFS
 	jsr	prt
 	TXT	4,16
-	ldy	#t_oc
+	ldy	#t_oc+HOFS
 	jsr	prt
 	TXT	4,17
-	ldy	#t_ob
+	ldy	#t_ob+HOFS
 	jsr	prt
 	TXT	4,18
-	ldy	#t_of
+	ldy	#t_of+HOFS
 	jsr	prt
 	TXT	0,20
-	ldy	#t_okk
+	ldy	#t_okk+HOFS
 	jsr	prt
 	TXT	0,21
-	ldy	#t_ok
+	ldy	#t_ok+HOFS
 	jsr	prt
 @wait	jsr	scankeys
 	jsr	globkeys
@@ -147,22 +124,6 @@ m0	jsr	enterdb
 ; whole-screen clears are timed. The results are only drawn at the end,
 ; so text costs nothing during the timing.
 REP	equ	64		; passes per line set
-t_m1	fcc	/LINE TEST, /
-	fcb	0
-t_m1h	fcc	/SET      TICKS  CYC.PX/
-	fcb	0
-t_m1c	fcc	/CLEAR 6144B /
-	fcb	0
-t_cyc	fcc	/ CYCLES/
-	fcb	0
-t_m1n	fcc	/64 PASSES X 32 LINES PER SET/
-	fcb	0
-t_m1n2	fcc	/CYC.PX INCLUDES PER-LINE SETUP/
-	fcb	0
-t_keys	fcc	/SPACE:RUN AGAIN, H:HELP/
-	fcb	0
-t_m1k	fcc	/BREAK:MENU/
-	fcb	0
 
 m1	jsr	enterdb
 	lda	#BLKA
@@ -226,11 +187,11 @@ m1res
 ; results: name, ticks, cycles per pixel*10 = ticks*4667/pixels
 	jsr	clearall
 	TXT	0,0
-	ldy	#t_m1		; "LINE TEST, CPU:6809"
+	ldy	#t_m1+HOFS		; "LINE TEST, CPU:6809"
 	jsr	prt
 	jsr	pcpu
 	TXT	0,2
-	ldy	#t_m1h
+	ldy	#t_m1h+HOFS
 	jsr	prt
 	ldx	#benchtab
 	stx	<tmp2
@@ -275,23 +236,23 @@ m1res
 	std	<mb
 	jsr	umul16		; x 29868 / 256 = cycles per clear: mr's middle
 	TXT	0,9		; 2 bytes are the product >> 8
-	ldy	#t_m1c
+	ldy	#t_m1c+HOFS
 	jsr	prt
 	ldd	<mr+1
 	jsr	pnum
-	ldy	#t_cyc
+	ldy	#t_cyc+HOFS
 	jsr	prt
 	TXT	0,11
-	ldy	#t_m1n
+	ldy	#t_m1n+HOFS
 	jsr	prt
 	TXT	0,12
-	ldy	#t_m1n2
+	ldy	#t_m1n2+HOFS
 	jsr	prt
 	TXT	0,22
-	ldy	#t_keys
+	ldy	#t_keys+HOFS
 	jsr	prt
 	TXT	0,23
-	ldy	#t_m1k
+	ldy	#t_m1k+HOFS
 	jsr	prt
 @wait	jsr	scankeys
 	jsr	globkeys
@@ -958,7 +919,8 @@ m3	jsr	enterdb
 	bne	@nt
 	tst	<txtd
 	bne	@tx
-	jsr	fpsonly		; or just the FPS figure
+	jsr	dironly		; or just the compass ...
+	jsr	fpsonly		; ... and the FPS figure
 	bra	@nt
 @tx	dec	<txtd
 	clra
@@ -969,12 +931,18 @@ m3	jsr	enterdb
 	jsr	clearband
 	ldb	#183		; that clear zeroed the end of this fence row
 	jsr	dotrow
-	ldx	#BUF		; "BUF:3, RATE:FREE, FPS:31.4"
-	jsr	status
+	ldx	#BUF		; "BUF:3, FPS:31.4, DIR:NE", with "RATE:30, "
+	jsr	status		; before FPS when the rate is fixed (there's no
+	tst	<frate		; room for "RATE:FREE" as well as the compass)
+	beq	@nr
 	ldy	#t_sep
 	jsr	prt
 	jsr	prate
-	jsr	pfpsl
+@nr	jsr	pfpsl
+	leax	4,x		; pfpsl leaves X at the figure: step over it
+	ldy	#t_sep
+	jsr	prt
+	jsr	pdir
 	jsr	mzline
 @nt	jsr	endframe
 	jsr	scankeys
