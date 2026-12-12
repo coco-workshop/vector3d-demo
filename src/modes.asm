@@ -43,7 +43,7 @@ enterdb
 	clr	<fps10+1
 	lda	<nbuf
 	sta	<txtd
-	rts
+	jmp	ratereset
 
 ; =========================================================== menu
 t_ti	fcc	/VECTOR3D-DEMO /
@@ -669,6 +669,113 @@ edges	ldy	<oedg
 ; =========================================================== mode 3
 t_m3	fcc	/MAZE   /
 	fcb	0
+t_m3g	fcc	/GRID   /
+	fcb	0
+
+; ---------------------------------------------------------- grid steps
+; In grid mode the camera stands in a cell centre facing along an axis.
+; UP / DOWN step one cell forward / back, LEFT / RIGHT turn 90 degrees,
+; each over GSTEPS frames. Yaw 0 faces +z, 64 +x, 128 -z, 192 -x.
+GSTEPS	equ	4
+GMOVE	equ	64*16/GSTEPS	; per frame, 12.4 units
+GTURN	equ	64/GSTEPS
+gfwd	fcb	0,1,1,0,0,-1,-1,0	; facing -> (di, dj)
+
+; snap to the centre of the camera's cell and the nearest axis
+gsnap	ldd	<pxf
+	jsr	gcen
+	std	<pxf
+	ldd	<pzf
+	jsr	gcen
+	std	<pzf
+	lda	<yaw
+	adda	#32
+	anda	#$C0
+	sta	<yaw
+	clr	<ganim
+	rts
+; D (12.4) -> centre of its 64-unit cell: (D & ~$3FF) + 32*16
+gcen	anda	#$FC
+	clrb
+	addd	#32*16
+	rts
+
+gridcam	tst	<ganim
+	bne	@go
+	clr	<gdy
+	ldd	#0
+	std	<gdx
+	std	<gdz
+	lda	<keys+5
+	bita	#$08		; LEFT
+	beq	@r
+	lda	#-GTURN
+	bra	@t
+@r	lda	<keys+6
+	bita	#$08		; RIGHT
+	beq	@f
+	lda	#GTURN
+@t	sta	<gdy
+	bra	@st
+@f	lda	<keys+3
+	bita	#$08		; UP
+	beq	@b
+	clrb			; forward
+	bra	@mv
+@b	lda	<keys+4
+	bita	#$08		; DOWN
+	beq	@x
+	ldb	#2		; back = the facing opposite
+@mv	lda	<yaw
+	lsra			; facing 0-3 in bits 7-6
+	lsra
+	lsra
+	lsra
+	lsra
+	lsra
+	pshs	b
+	adda	,s+
+	anda	#3
+	lsla
+	ldx	#gfwd
+	leax	a,x
+	lda	<ci		; the cell in that direction must be open
+	adda	,x
+	ldb	<cj
+	addb	1,x
+	pshs	x
+	jsr	cellat
+	puls	x
+	tsta
+	bne	@x
+	ldb	,x		; di * GMOVE
+	bsr	@m
+	std	<gdx
+	ldb	1,x
+	bsr	@m
+	std	<gdz
+@st	lda	#GSTEPS
+	sta	<ganim
+@go	ldd	<pxf
+	addd	<gdx
+	std	<pxf
+	ldd	<pzf
+	addd	<gdz
+	std	<pzf
+	lda	<yaw
+	adda	<gdy
+	sta	<yaw
+	dec	<ganim
+@x	rts
+@m	tstb			; B = -1, 0, 1 -> D = B * GMOVE
+	beq	@z
+	bmi	@n
+	ldd	#GMOVE
+	rts
+@n	ldd	#-GMOVE
+	rts
+@z	clra
+	rts
 
 ; direction records: ddi,ddj, ai,aj, bi,bj, ti,tj, axis(0=i,1=j), sign
 dirtab	fcb	1,0,1,0,1,1,0,1,0,1		; east  +x
@@ -678,12 +785,16 @@ dirtab	fcb	1,0,1,0,1,1,0,1,0,1		; east  +x
 DIREND	equ	*
 
 m3	jsr	enterdb
+	clr	<ganim
 	ldd	<pxf
-	bne	@lp
+	bne	@g
 	ldd	#96*16		; start in cell (1,1), facing +z
 	std	<pxf
 	std	<pzf
 	clr	<yaw
+@g	tst	<gmode
+	beq	@lp
+	jsr	gsnap
 @lp	jsr	beginframe
 	lda	#$09
 	jsr	bar
@@ -693,6 +804,7 @@ m3	jsr	enterdb
 	lda	#$24
 	jsr	bar
 	jsr	campre
+	jsr	gclass
 	lda	<ci
 	sta	<vi
 	lda	<cj
@@ -716,7 +828,10 @@ m3	jsr	enterdb
 	ldb	#191
 	jsr	clearband
 	ldy	#t_m3
-	jsr	status
+	tst	<gmode
+	beq	@sm
+	ldy	#t_m3g
+@sm	jsr	status
 	jsr	mzline
 @nt	jsr	endframe
 	jsr	scankeys
@@ -730,9 +845,37 @@ m3	jsr	enterdb
 	jsr	startprof
 @mv	jsr	keyD
 	lbne	m3
-	tst	<bench		; no moving during a timing run
+	lda	<press+7
+	bita	#$01		; 'G': smooth or grid steps
+	beq	@ng
+	tst	<ganim		; not in the middle of a step
+	bne	@ng
+	com	<gmode
+	lda	<nbuf
+	sta	<txtd
+	tst	<gmode
+	beq	@ng
+	jsr	gsnap
+@ng	lda	<press+6
+	bita	#$04		; 'V': view depth 7, 5, 4, 3
+	beq	@nv
+	ldx	#@dt
+@d	lda	,x+
+	cmpa	<maxd
+	bne	@d
+	lda	,x
+	sta	<maxd
+	lda	<nbuf
+	sta	<txtd
+	bra	@nv
+@dt	fcb	7,5,4,3,7
+@nv	tst	<bench		; no moving during a timing run
 	bne	@nm
+	tst	<gmode
+	bne	@gr
 	jsr	movecam
+	bra	@nm
+@gr	jsr	gridcam
 @nm	jmp	@lp
 
 ; per-frame camera set-up: trig, camera cell, lattice origin and tables
@@ -846,8 +989,286 @@ shr6	lsra
 	rorb
 	rts
 
+; ------------------------------------------------- grid pose tables
+; In grid mode the camera is only ever in one of a few poses relative
+; to its cell: at the centre facing 0, 16, 32 or 48 (0-3 below), or 1-3
+; quarters of a step along +z facing 0 (4-6); any other facing is one
+; of these turned by 90, 180 or 270 degrees. For each of the seven, the
+; program works out every lattice point it can ask for (16 x 16) with
+; its own getpt and projx at start-up, and keeps
+;   X, Z (camera space), screen x, RZ   (8 bytes)
+; in RAM blocks $33-$34, mapped at $8000-$B7FF. Then in grid mode:
+; - getpt looks the point up instead of working it out;
+; - projx gives the stored answer when asked for exactly a stored X, Z
+;   (the last two points looked up), and works it out otherwise (a
+;   clipped end, say). Same inputs, same routine: the same pixels.
+; Smooth mode doesn't use any of it: the calls are re-pointed (gpatch)
+; only while a frame is in a table pose.
+GTAB	equ	$8000
+gcanon	fdb	(8*64+32)*16,(8*64+32)*16	; x, z (12.4); yaw below
+	fcb	0
+	fdb	(8*64+32)*16,(8*64+32)*16
+	fcb	16
+	fdb	(8*64+32)*16,(8*64+32)*16
+	fcb	32
+	fdb	(8*64+32)*16,(8*64+32)*16
+	fcb	48
+	fdb	(8*64+32)*16,(8*64+32)*16+256
+	fcb	0
+	fdb	(8*64+32)*16,(8*64+32)*16+512
+	fcb	0
+	fdb	(8*64+32)*16,(8*64+32)*16+768
+	fcb	0
+NGPOSE	equ	7
+; build the tables (at start-up, after the CPU is known)
+gbuild	clra
+@p	pshs	a
+	ldb	#5
+	mul
+	ldx	#gcanon
+	abx
+	ldd	,x
+	std	<pxf
+	ldd	2,x
+	std	<pzf
+	lda	4,x
+	sta	<yaw
+	jsr	campre
+	lda	,s
+	lsla			; table base: GTAB + pose * $800
+	lsla
+	lsla
+	adda	#GTAB/256
+	clrb
+	tfr	d,x
+	clr	<gu
+@u	clr	<gv
+@v	pshs	x
+	lda	<gu
+	ldb	<gv
+	jsr	getpc
+	puls	x
+	ldd	<ptx
+	std	,x
+	ldd	<ptz
+	std	2,x
+	std	<tmp
+	ldd	<ptx
+	pshs	x
+	jsr	projc
+	puls	x
+	std	4,x
+	ldd	<mb
+	std	6,x
+	leax	8,x
+	inc	<gv
+	lda	<gv
+	cmpa	#16
+	blo	@v
+	inc	<gu
+	lda	<gu
+	cmpa	#16
+	blo	@u
+	puls	a
+	inca
+	cmpa	#NGPOSE
+	blo	@p
+	ldd	#0		; leave the maze to start from scratch
+	std	<pxf
+	std	<pzf
+	clr	<yaw
+	inc	<gready
+	rts
+
+; classify this frame's pose (after campre: ti, tj = fraction in cell)
+gclass	clr	<gpa		; no looked-up points yet
+	clr	<gpa+1
+	clr	<gpb
+	clr	<gpb+1
+	tst	<gmode
+	lbeq	@off
+	tst	<gready
+	lbeq	@off
+	lda	<pxf+1		; whole units only
+	ora	<pzf+1
+	anda	#$0F
+	lbne	@off
+	lda	<yaw
+	bita	#15
+	lbne	@off
+	anda	#$30		; turn: 16, 32, 48 past an axis -> pose 1-3
+	beq	@ax
+	lsra
+	lsra
+	lsra
+	lsra
+	ldb	<ti
+	cmpb	#32
+	lbne	@off
+	ldb	<tj
+	cmpb	#32
+	lbne	@off
+	bra	@ok
+@ax	lda	<yaw		; on an axis: pose 0, or 4-6 part way along a step
+	lsla
+	rola
+	rola
+	anda	#3		; facing
+	ldx	#@al
+	ldb	a,x		; which fraction is along, which across
+	beq	@z
+	ldb	<tj		; facing x: across = z, along = x
+	cmpb	#32
+	lbne	@off
+	ldb	<ti
+	bra	@k
+@z	ldb	<ti		; facing z: across = x, along = z
+	cmpb	#32
+	lbne	@off
+	ldb	<tj
+@k	bitb	#15
+	lbne	@off
+	cmpa	#2		; facing -z or -x: along runs the other way
+	blo	@f
+	negb
+	addb	#64
+@f	subb	#32		; quarters past the centre, 0-3
+	andb	#63
+	lsrb
+	lsrb
+	lsrb
+	lsrb
+	tfr	b,a
+	tsta
+	beq	@ok
+	adda	#3
+@ok	sta	<gpose		; A = pose
+	lsla			; table base
+	lsla
+	lsla
+	adda	#GTAB/256
+	sta	<gpbase
+	clr	<gpbase+1
+	lda	<yaw		; facing -> which lookup routine (1-4), and
+	lsla			; 5-6 for half a step facing -z or -x
+	rola
+	rola
+	anda	#3
+	inca
+	ldb	<gpose
+	cmpb	#5
+	bne	@set
+	cmpa	#3
+	blo	@set
+	adda	#2
+	bra	@set
+@off	clra
+@set	cmpa	<gtab
+	beq	@x
+	sta	<gtab
+	jmp	gpatch
+@x	rts
+@al	fcb	0,1,0,1		; facing +z, +x, -z, -x: along is z (0) or x (1)
+
+; point the getpt / projx calls at the table versions (gtab) or back
+gpsite	fdb	gps1,gps2
+pjsite	fdb	pjs1,pjs2,pjs3,pjs4,pjs5
+gproc	fdb	getpc,gt0,gt1,gt2,gt3,gt2h,gt3h
+gpatch	ldb	<gtab		; getpt calls -> gproc[gtab]
+	lslb
+	ldx	#gproc
+	ldd	b,x
+	ldx	gpsite
+	std	1,x
+	ldx	gpsite+2
+	std	1,x
+	ldd	#projc		; projx calls -> gtpj while on a table
+	tst	<gtab
+	beq	@a
+	ldd	#gtpj
+@a	ldx	#pjsite
+	ldy	#5
+@b	ldu	,x++
+	std	1,u
+	leay	-1,y
+	bne	@b
+	rts
+
+; getpt from the table, one routine per facing: A = a (di+7), B = b
+; (dj+7) -> stored point (u, v) of this frame's pose:
+;   facing +z (u, v) = (a, b)        -x (b, 15-a)
+;          +x         (15-b, a)      -z (15-a, 15-b)
+; Half a step facing -z or -x, v is one less (14-...), and the one row
+; that falls off the table is worked out instead.
+gt1	exg	a,b
+	coma
+	anda	#15
+	bra	gt0
+gt2	coma
+	anda	#15
+	comb
+	andb	#15
+	bra	gt0
+gt3	exg	a,b
+	comb
+	andb	#15
+	bra	gt0
+gt2h	cmpb	#15
+	lbeq	getpc
+	coma
+	anda	#15
+	comb
+	andb	#15
+	decb
+	bra	gt0
+gt3h	cmpa	#15
+	lbeq	getpc
+	exg	a,b
+	comb
+	andb	#15
+	decb
+gt0	lslb			; entry = base + u * 128 + v * 8
+	lslb
+	lslb
+	lsra
+	bcc	@e
+	orb	#$80
+@e	adda	<gpbase
+	tfr	d,x
+	ldd	,x
+	std	<ptx
+	ldd	2,x
+	std	<ptz
+	ldd	<gpa		; remember the last two points looked up
+	std	<gpb
+	stx	<gpa
+	rts
+
+; projx from the table when X, Z is exactly a looked-up point. The
+; first end of an edge was looked up first, so it is usually in gpb.
+gtpj	ldx	<gpb
+	beq	@b
+	cmpd	,x
+	bne	@b
+	ldy	<tmp
+	cmpy	2,x
+	beq	@hit
+@b	ldx	<gpa
+	beq	@no
+	cmpd	,x
+	bne	@no
+	ldy	<tmp
+	cmpy	2,x
+	bne	@no
+@hit	ldd	6,x
+	std	<mb
+	ldd	4,x
+	rts
+@no	jmp	projc
+
 ; lattice point: A = di+7, B = dj+7 (0..15) -> ptx, ptz
-getpt	lsla
+getpt
+getpc	lsla
 	lslb
 	sta	<ti
 	stb	<tj
@@ -898,7 +1319,7 @@ edgepts	lda	<vi
 	addb	3,u
 	subb	<cj
 	addb	#7
-	jsr	getpt
+gps1	jsr	getpt
 	ldd	<ptx
 	std	<pax
 	ldd	<ptz
@@ -912,7 +1333,7 @@ edgepts	lda	<vi
 	addb	5,u
 	subb	<cj
 	addb	#7
-	jsr	getpt
+gps2	jsr	getpt
 	ldd	<ptx
 	std	<pbx
 	ldd	<ptz
@@ -949,7 +1370,7 @@ visit	ldu	#dirtab
 	jsr	dowall
 	bra	@next
 @port	lda	<dep
-	cmpa	#MAXD
+	cmpa	<maxd
 	bhs	@next
 	jsr	doport
 @next	ldu	<dirp
@@ -1053,7 +1474,8 @@ nclip	ldd	<paz
 	rts
 
 ; project: D = X, tmp = Z -> D = screen x (16 bit), mb = RZ
-projx	pshs	d
+projx
+projc	pshs	d
 	ldd	<tmp
 	lsra
 	rorb
@@ -1095,7 +1517,7 @@ nearcorner
 	cmpd	#ZPORT
 	puls	d
 	blt	@x
-	jsr	projx
+pjs1	jsr	projx
 	jsr	inwin
 	bcs	@x
 	jmp	vfull
@@ -1131,7 +1553,7 @@ wall	clr	<cla
 	ldd	<paz
 	std	<tmp
 	ldd	<pax
-	jsr	projx
+pjs2	jsr	projx
 	std	<sxa
 	ldd	<mb
 	jsr	shr4
@@ -1139,7 +1561,7 @@ wall	clr	<cla
 	ldd	<pbz
 	std	<tmp
 	ldd	<pbx
-	jsr	projx
+pjs3	jsr	projx
 	std	<sxb
 	ldd	<mb
 	jsr	shr4
@@ -1285,12 +1707,12 @@ doport	ldu	<dirp
 @p	ldd	<paz
 	std	<tmp
 	ldd	<pax
-	jsr	projx
+pjs4	jsr	projx
 	std	<sxa
 	ldd	<pbz
 	std	<tmp
 	ldd	<pbx
-	jsr	projx
+pjs5	jsr	projx
 	std	<sxb
 	cmpd	<sxa
 	bge	@s

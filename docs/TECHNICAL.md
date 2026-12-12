@@ -31,11 +31,12 @@ The program takes the machine over from BASIC and never returns.
 | `$0167` | BASIC's print hook: `LOADM` puts a `JMP` here, which starts the program (the same trick as adventure-demo) |
 | `$0400-$0DFF` | stack (S starts at `$0E00`) |
 | `$0E00-$41FF` | generated code and tables (`src/gen.asm`): sine, row addresses, reciprocals, the font, unrolled clear and vertical-line code, the line routines, compiled objects, benchmark lines, the maze map |
-| `$4200-$569F` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas |
+| `$4200-$5BF9` | hand-written code (`src/main.asm`, `src/modes.asm`) and work areas; 1,014 bytes are left before the guard |
 | `$5FF0-$5FFF` | guard: the band clear may write up to 6 bytes below the screen window |
 | `$6000-$7FFF` | the buffer being drawn, through MMU slot 3 (`$FFA3`): one of physical blocks `$30`, `$31` and `$32` |
+| `$8000-$B7FF` | the maze's grid pose tables (from v0.6.0), in physical blocks `$33` and `$34`, mapped through slots 4 and 5 (`$FFA4`, `$FFA5`) at start-up. BASIC's RAM copy of its ROM normally sits there; the program doesn't use BASIC. Both blocks exist on a 128K machine |
 
-The generated code goes first at a fixed address, so editing the hand-written code doesn't move the tables. In v0.4.1 it ends at `$410C`; the build stops if it ever reaches `$4200`, where the hand-written code starts.
+The generated code goes first at a fixed address, so editing the hand-written code doesn't move the tables. In v0.6.0 it ends at `$410C`; the build stops if it ever reaches `$4200`, where the hand-written code starts.
 
 ## Screen and buffering
 
@@ -51,6 +52,12 @@ There are three buffers, in physical blocks `$30`, `$31` and `$32`. The main loo
 - **Two buffers (key D).** The next frame waits until the last one is on show. Every frame stays up for a whole number of fields, so the rate steps between 60, 30 and 20.
 
 Only one buffer can be queued at a time. If a frame finishes while another is still queued, it waits for the next field.
+
+### Fixed frame rate (key F)
+
+F steps through free, 60, 30, 20 and 15 frames a second: a frame goes to the screen every 0, 1, 2, 3 or 4 fields. The status line shows ` F30` and so on; nothing when free. Frames are given fields `nextq`, `nextq + N`, `nextq + 2N` and so on. A frame that's ready early waits for its field. One that misses it goes at once and is counted in `late`, and the next ones are timed from there, so a slow frame shifts the beat rather than making the following frames hurry. It works with two or three buffers. The setting is kept when changing mode.
+
+A fixed rate is only steady if the slowest frame fits in N fields. For the maze, the slowest frames were found by timing every pose of grid mode: see [Grid mode](#grid-mode-key-g).
 
 Text is 8×8 characters in a font of our own. It's drawn only when it changes, into both buffers in turn, and the 3D area avoids the text rows, so text normally costs nothing. In the objects mode the text is rows 0-23 and 176-191; in the maze, rows 0-7 and 184-191.
 
@@ -148,6 +155,70 @@ The camera only turns left and right, and the eye is half way up the walls. That
 
    Nothing behind a wall is ever looked at, so there's no sorting and no per-pixel depth.
 
+### Grid mode (key G)
+
+G switches the maze between smooth movement and grid steps; the status line says `GRID`. In grid mode the camera stands in the centre of a cell facing along an axis:
+
+- **UP / DOWN** step one cell forward or back, **LEFT / RIGHT** turn 90°, each in 4 frames (16 units or 16/256 of a turn per frame). Holding the key keeps going. A step into a wall isn't taken.
+- Changing to grid mode snaps the camera to the centre of its cell and the nearest axis.
+- **V** sets how many portals deep the maze is drawn: 7 (the default, as before), 5, 4 or 3. The bottom line shows it (`V7`). Beyond that depth nothing is drawn, as in classic dungeon crawlers.
+
+#### Grid pose tables
+
+In grid mode the camera is only ever in one of 7 poses relative to its cell, apart from which way it faces:
+
+| Pose | Where | Yaw |
+|---|---|---|
+| 0 | centre | on the axis |
+| 1-3 | centre | 16, 32, 48 past it (the in-between frames of a turn) |
+| 4-6 | ¼, ½, ¾ of a step along it | on the axis |
+
+At start-up the program works out, for each of the 7, every lattice point the maze can ask for (16 × 16), with its own `getpt` and `projx`: camera-space X and Z, screen x and the reciprocal, 8 bytes each, 14 KB in all. That takes about 35 fields on a 6809 and 21 on a 6309, counted to the first frame of the menu. In grid mode, each frame:
+
+- `getpt` looks the point up instead of working it out. A pose facing another way is the same pose with the grid turned, so the indices are mapped per facing: (u, v) = (a, b), (15−b, a), (15−a, 15−b) or (b, 15−a). Half a step facing −z or −x, the camera is exactly on a cell boundary, v is one less, and the one row that falls off the table is worked out instead. The mapping was checked in Python against the program's own arithmetic: every looked-up point is the same X and Z, to the bit.
+- `projx` gives the stored answer when it's asked for exactly the X, Z of one of the last two points looked up, and works it out otherwise (a clipped end, say). Same routine, same inputs: the same answer.
+
+Smooth mode doesn't use any of this: the seven calls to `getpt` and `projx` are re-pointed only while a frame is in a table pose, the way P switches stages off. Smooth mode pays only the check, about 30 cycles a frame.
+
+**Same pictures:** every pose grid mode can show (2,830 of them: each open cell's centre at 16 yaws, and the in-between frames of every step) was drawn with the tables on and off, at depths 7 and 4, on both CPUs. All were identical.
+
+#### What the tables saved, and what they cost
+
+Before building them, the maze's maths was measured by calling one routine twice in a build and timing the difference (the picture stays the same). On a 6809, at the start view: projecting a point (`projx`) about 305 cycles, 60 calls a frame; working out a grid point (`getpt`) about 116 cycles, 64 calls; map lookups (`cellat`) about 50 cycles, 105 calls; the divides were only 7 calls. With the tables, in grid mode (P, pass 1):
+
+| View (grid mode, depth 7) | 6809 without → with | 6309 without → with |
+|---|---|---|
+| Start | 94,970 → 78,636 (−17%) | 67,786 → 62,419 (−8%) |
+| Cell (7,4), facing −x | 80,153 → 68,019 (−15%) | 55,535 → 51,918 (−7%) |
+
+The 6309 gains less because its `MULD` makes projecting cheap already. A first version of the lookup, with one general routine for all facings, saved only 10% on a 6809 and nothing on a 6309; one short routine per facing doubled the saving. The cost: 14 KB of RAM in blocks `$33-$34`, 929 bytes more code (1,014 bytes left below the screen window), and the start-up time above.
+
+#### Slowest frames
+
+Every grid pose timed with T, with the tables, cycles per frame:
+
+| Depth | CPU | Median | Worst | Fit 3 fields (20 fps) | Fit 2 fields (30 fps) |
+|---|---|---|---|---|---|
+| 7 | 6809 | 48,535 | 177,341 | 94.0% | 69.1% |
+| 7 | 6309 | 38,268 | 134,406 | 98.6% | 86.4% |
+| 5 | 6809 | 47,602 | 134,872 | 97.3% | 74.9% |
+| 5 | 6309 | 37,801 | 103,137 | 99.8% | 93.3% |
+| 4 | 6809 | 46,202 | 109,671 | 99.4% | 83.1% |
+| 4 | 6309 | 36,868 | 81,670 | 100% | 97.2% |
+
+The slowest poses all look along the long corridor in row 1 of the map, where a deep view sees nearly every cell. Depth 5 was measured on a build that differs from v0.6.0 only in its fixed depth; 7 and 4 on v0.6.0.
+
+T leaves out the text, so the rates were also run as the program runs them, text included, 240 fields at each of the 30 slowest poses and 30 random ones (depth 4):
+
+| CPU | Rate | Slowest 30 poses | Random 30 poses |
+|---|---|---|---|
+| 6809 | 20 fps | 396 of 2,254 frames late | none late |
+| 6809 | **15 fps** | **none late** (1,799 frames) | none late |
+| 6309 | 30 fps | 1,204 of 2,977 late | 15 of 3,592 late |
+| 6309 | **20 fps** | **none late** (2,399 frames) | none late |
+
+So with a view 4 cells deep, every pose of this map fits in four fields on a 6809 and three on a 6309, and with the text as well, 15 frames a second on a 6809 and 20 on a 6309 lost no frames at the slowest poses. Measured in XRoar; a different map with longer open views would need checking again (`run.py grid`).
+
 ### Tried and taken out: a projection cache
 
 A grid point is shared by up to four walls and portals, so v0.3.0 tried keeping each point's projection for the frame (screen x and the reciprocal, with a frame stamp per point) and reusing it. The picture was the same, pixel for pixel, at six views. But it was slower: on a 6809, 97,071 cycles per frame at the start view against 95,670 without it, and 76,070 against 75,603 at the second view. Points aren't reused often enough in these views to pay for looking them up and stamping them, so the cache was taken out again.
@@ -225,8 +296,8 @@ The text is made once, when the profile ends; redrawing it costs no more than th
 
 | Lines | Pixels per pass | 6809 fields | 6809 cycles per pixel | 6309 fields | 6309 cycles per pixel |
 |---|---|---|---|---|---|
-| Shallow: 128 across, up to 63 down | 4,128 | 147 | 16.6 | 138 | 15.6 |
-| Steep: 128 down, up to 63 across | 4,128 | 290 | 32.7 | 219 | 24.7 |
+| Shallow: 128 across, up to 63 down | 4,128 | 146 | 16.5 | 138 | 15.6 |
+| Steep: 128 down, up to 63 across | 4,128 | 291 | 32.8 | 219 | 24.7 |
 | 45 degrees, 100 pixels | 3,232 | 196 | 28.3 | 189 | 27.2 |
 | Vertical, 128 pixels | 4,128 | 166 | 18.7 | 154 | 17.4 |
 | Short: 4 pixels, all directions | 128 | 27 | 98.4 (394 a line) | 22 | 80.2 (321 a line) |
@@ -243,43 +314,43 @@ Cycles per frame from the T key: 64 frames, drawn without waiting for the screen
 
 | Object | Erase | Lines | 6809 cycles | 6309 cycles | 6809 fps, 3 / 2 buffers | 6309 fps, 3 / 2 buffers |
 |---|---|---|---|---|---|---|
-| Cube (8 vertices, 12 edges) | full | hidden removed | 24,267 | 20,534 | 56.4 / 56.4 | 56.7 / 56.2 |
-| Cube | full | wireframe | 26,601 | 22,867 | 54.7 / 56.4 | 56.2 / 56.2 |
-| Cube | band | hidden removed | 19,600 | 16,334 | 56.2 / 56.2 | 57.9 / 56.2 |
-| Icosahedron (12, 30) | full | hidden removed | 38,268 | 32,201 | 42.2 / 29.0 | 50.2 / 29.7 |
-| Icosahedron | full | wireframe | 42,468 | 35,468 | 38.4 / 29.1 | 45.9 / 29.0 |
-| Icosahedron | band | hidden removed | 32,668 | 27,067 | 49.2 / 29.1 | 56.4 / 56.4 |
-| Dodecahedron (20, 30) | full | hidden removed | 36,401 | 30,801 | 44.4 / 28.8 | 52.2 / 34.1 |
-| Dodecahedron | full | wireframe | 40,135 | 33,134 | 41.2 / 29.1 | 48.7 / 29.7 |
-| Dodecahedron | band | hidden removed | 31,268 | 25,667 | 50.9 / 33.2 | 55.9 / 56.2 |
+| Cube (8 vertices, 12 edges) | full | hidden removed | 24,734 | 21,000 | 54.7 / 56.2 | 56.4 / 56.2 |
+| Cube | full | wireframe | 26,601 | 22,401 | 54.4 / 56.2 | 56.2 / 56.2 |
+| Cube | band | hidden removed | 19,600 | 16,334 | 56.2 / 56.2 | 57.7 / 56.2 |
+| Icosahedron (12, 30) | full | hidden removed | 38,268 | 32,201 | 42.3 / 28.7 | 50.7 / 29.7 |
+| Icosahedron | full | wireframe | 42,468 | 35,468 | 38.3 / 28.7 | 46.2 / 28.8 |
+| Icosahedron | band | hidden removed | 32,668 | 27,067 | 48.9 / 28.8 | 56.2 / 56.2 |
+| Dodecahedron (20, 30) | full | hidden removed | 36,401 | 30,801 | 44.7 / 28.7 | 52.5 / 34.0 |
+| Dodecahedron | full | wireframe | 39,668 | 33,601 | 40.5 / 28.7 | 48.7 / 29.7 |
+| Dodecahedron | band | hidden removed | 31,268 | 25,667 | 51.9 / 33.6 | 56.2 / 56.2 |
 
-Frame rates were counted from the program's own flips over 240 fields. With two buffers they step between 60, 30 and 20, because a frame waits for the next field. They're a little under 60 because about one frame in 16 also redraws the status text, and that frame takes two fields. Three buffers help whenever a frame takes more than one field. For the cube, which fits in one, three buffers have come out slightly lower than two on the 6809 in most runs (v0.3.0: 54.7 against 56.7; v0.4.1: 55.2 against 56.4), though v0.5.0 measured 56.4 for both. Whether that gap is real or run-to-run spread hasn't been worked out.
+Frame rates were counted from the program's own flips over 240 fields. With two buffers they step between 60, 30 and 20, because a frame waits for the next field. They're a little under 60 because about one frame in 16 also redraws the status text, and that frame takes two fields. Three buffers help whenever a frame takes more than one field. For the cube, which fits in one, three buffers have come out slightly lower than two on the 6809 in most runs (v0.3.0: 54.7 against 56.7; v0.4.1: 55.2 against 56.4), though v0.5.0 measured 56.4 for both and v0.6.0 54.7 against 56.2. Whether that gap is real or run-to-run spread hasn't been worked out.
 
 ### Maze
 
 | View | 6809 cycles per frame | 6309 cycles per frame | 6809 fps, 3 / 2 buffers | 6309 fps, 3 / 2 buffers |
 |---|---|---|---|---|
-| Start: cell (1,1), facing north up a corridor | 94,737 | 67,669 | 18.3 / 14.7 | 25.7 / 19.9 |
-| Cell (7,4), turned to 200 (the picture at the top of the README) | 74,670 | 55,069 | 23.1 / 20.0 | 31.3 / 28.8 |
+| Start: cell (1,1), facing north up a corridor | 94,737 | 67,669 | 18.2 / 14.9 | 25.5 / 19.8 |
+| Cell (7,4), turned to 200 (the picture at the top of the README) | 74,670 | 55,069 | 23.1 / 19.8 | 31.2 / 28.7 |
 
 The 6309 saves 26-28% here, mostly from `MULD` and `DIVQ` in projecting and clipping.
 
 ### Where the time goes (P)
 
-Cycles per frame from the P key, v0.5.0, in XRoar 1.13.1. The objects are full clear with hidden lines removed, still at the angle where the profile started (the timing doesn't turn them); the maze views are the two above. Percentages are of pass 1.
+Cycles per frame from the P key, v0.6.0 (smooth mode), in XRoar 1.13.1. The objects are full clear with hidden lines removed, still at the angle where the profile started (the timing doesn't turn them); the maze views are the two above. Percentages are of pass 1.
 
 | Scene | CPU | Pass 1 (all) | Clear | Lines | Rest | Pass 4 (rest, measured) |
 |---|---|---|---|---|---|---|
-| Cube | 6809 | 24,617 | 8,400 (34%) | 8,050 (33%) | 8,167 (33%) | 8,167 |
-| Icosahedron | 6809 | 38,385 | 8,401 (22%) | 12,951 (34%) | 17,033 (44%) | 16,917 |
-| Dodecahedron | 6809 | 36,634 | 8,283 (23%) | 10,733 (29%) | 17,618 (48%) | 17,500 |
-| Maze, start | 6809 | 94,970 | 9,800 (10%) | 15,167 (16%) | 70,003 (74%) | 70,119 |
-| Maze, cell (7,4) | 6809 | 74,903 | 9,567 (13%) | 12,367 (17%) | 52,969 (71%) | 52,735 |
-| Cube | 6309 | 21,000 | 7,583 (36%) | 6,533 (31%) | 6,884 (33%) | 6,883 |
+| Cube | 6809 | 24,617 | 8,283 (34%) | 8,050 (33%) | 8,284 (34%) | 8,167 |
+| Icosahedron | 6809 | 38,385 | 8,401 (22%) | 13,068 (34%) | 16,916 (44%) | 16,917 |
+| Dodecahedron | 6809 | 36,634 | 8,283 (23%) | 10,733 (29%) | 17,618 (48%) | 17,617 |
+| Maze, start | 6809 | 94,970 | 9,683 (10%) | 15,050 (16%) | 70,237 (74%) | 70,236 |
+| Maze, cell (7,4) | 6809 | 75,020 | 9,684 (13%) | 12,368 (16%) | 52,968 (71%) | 52,852 |
+| Cube | 6309 | 21,000 | 7,583 (36%) | 6,417 (31%) | 7,000 (33%) | 6,766 |
 | Icosahedron | 6309 | 32,318 | 7,701 (24%) | 10,501 (32%) | 14,116 (44%) | 14,117 |
 | Dodecahedron | 6309 | 31,034 | 7,583 (24%) | 8,633 (28%) | 14,818 (48%) | 14,700 |
-| Maze, start | 6309 | 67,786 | 8,867 (13%) | 12,834 (19%) | 46,085 (68%) | 45,968 |
-| Maze, cell (7,4) | 6309 | 55,185 | 8,750 (16%) | 10,500 (19%) | 35,935 (65%) | 35,818 |
+| Maze, start | 6309 | 67,786 | 8,751 (13%) | 12,717 (19%) | 46,318 (68%) | 46,085 |
+| Maze, cell (7,4) | 6309 | 55,302 | 8,867 (16%) | 10,500 (19%) | 35,935 (65%) | 35,934 |
 
 What this says:
 
@@ -359,12 +430,12 @@ The cycle savings are modest (2-6%), from the cheaper line setup. The large chan
 
 ### How these were measured
 
-- **Scripts:** from v0.5.0 the scripts are in the repo, in [`tools/xrtest`](../tools/xrtest); [TESTING.md](TESTING.md) says how to run them. `make bench` produced the tables above for v0.5.0, and `make check` the pixel checks.
+- **Scripts:** from v0.5.0 the scripts are in the repo, in [`tools/xrtest`](../tools/xrtest); [TESTING.md](TESTING.md) says how to run them. For v0.6.0, `make bench` produced the line, objects and maze tables, `make check` the pixel checks, and `run.py grid` the grid-mode sweeps.
 - **Emulator, from v0.4.1:** XRoar 1.13.1 built from source without a display, Tandy CoCo 3 (`-machine coco3`) with the CoCo 3 and Disk BASIC 1.1 ROMs dumped from a real machine, run as fast as it goes (`-no-ratelimit`) and driven through its GDB target: the scripts read and write memory and registers, and use breakpoints to change modes at a safe point and to count frames. The program is loaded from the release disk with `LOADM"VECTOR"`, typed in by XRoar. For the 6309, `-machine-cpu 6309`. The same v0.4.1 binary gave the same line-test counts here as in XRoar Online.
 - **Emulator, before v0.4.1:** XRoar Online (the WebAssembly build), Tandy CoCo 3 with Disk BASIC 2.1 and RS-DOS, RGB monitor, on 11 December 2026. For the 6309, the same page with `-machine-cpu=6309`.
 - **Clock:** 1.79 MHz, set by the program.
 - **Pictures:** from v0.4.0 on, the pictures are drawn from the frame buffer read out of emulated memory, one pixel to a 3×3 square, so they show exactly what was in memory, in the emulator's green. The raster-bar picture is a screenshot of XRoar Online's window, because the border isn't in the frame buffer; it was taken for v0.4.0 and not re-taken for v0.4.1, whose objects code and raster bars are unchanged.
-- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode and settings for the runs, the program's variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys were tried separately, in XRoar. v0.4.0 and v0.4.1 change no keys, and they weren't tried again for them. The P key added in v0.5.0 was tried by hand on 11 December 2026, in XRoar on a PC and on a real CoCo 3, and worked in both. Its handling was also tested in the scripts, by setting P's bit in the program's key table just after the key scan. On v0.3.0: D in both modes. On v0.2.0: 1, 2, 3, BREAK (Esc), the arrows in the objects mode and the maze, and A. On v0.1.0: Space, E, H, T, B and C; their code hasn't changed since.
+- **Running the tests:** the figures were read straight from the program's variables in emulated memory. To change mode and settings for the runs, the program's variables were set and it was restarted at the mode's entry point, rather than pressing keys. The keys were tried separately, in XRoar. v0.4.0 and v0.4.1 change no keys, and they weren't tried again for them. The keys added in v0.6.0 (F, G, V and the arrows in grid mode) haven't been pressed yet: the scripts set the variables they set, and the grid moves were tested by setting the arrow bits in the key table just after the key scan. The P key added in v0.5.0 was tried by hand on 11 December 2026, in XRoar on a PC and on a real CoCo 3, and worked in both. Its handling was also tested in the scripts, by setting P's bit in the program's key table just after the key scan. On v0.3.0: D in both modes. On v0.2.0: 1, 2, 3, BREAK (Esc), the arrows in the objects mode and the maze, and A. On v0.1.0: Space, E, H, T, B and C; their code hasn't changed since.
 - **Not measured:** anything on real hardware, and the 29,868 cycles per field (262 lines × 114 cycles) that turn field counts into cycles. If the GIME runs a different number of lines, every cycle figure scales with it.
 - **The interrupt:** the 60 Hz handler runs during every test, and its cycles are counted in: about 40 cycles a field, roughly 0.13%. That's an estimate from the code.
 
@@ -372,7 +443,8 @@ The cycle savings are modest (2-6%), from the cheaper line setup. The large chan
 
 - **Real hardware:** one comparison so far, the P profile on a 6309 (see [On a real CoCo 3](#on-a-real-coco-3)), which matched XRoar to within one field. The line test, T timings and frame rates haven't been measured on real hardware, nor anything on a 6809, and 29,868 cycles per field is still an assumption.
 - With three buffers, frames are shown for one field or two, unevenly. Whether that judder shows on a real screen hasn't been looked at.
-- **The maze's maths, first.** P shows it's 65-74% of a maze frame. It clips with divides (about 600 cycles each on a 6809, an estimate from the code); precomputed slopes could avoid most of them. How the rest splits between projecting, clipping and walking the portals hasn't been measured; that needs a finer profile than P.
+- **The maze's maths, still.** Even with the grid tables, the rest of a maze frame is about 54,000 cycles on a 6809 at the start view. The call counts above account for the projections and lookups; the rest, about 35,000 cycles, is the portal walk itself (visiting cells, corner flags from the map, ordering and clipping walls). That's where a 6809 would have to get faster to hold 20 frames a second in every pose at depth 4, or 30 at all.
+- **Map lookups:** `cellat` is called about 105 times a frame (about 5,000 cycles on a 6809). Wall and corner flags worked out in advance per cell would cut most of them.
 - **The objects' maths:** 44-48% of the icosahedron's and dodecahedron's frames.
 - Every line is drawn with OR, so erasing clears whole rows (a quarter to a third of an object's frame). Erasing only the bytes each line touched isn't written yet.
 - Shallow lines that step every pixel (near 45°) still cost about 28 cycles a pixel on a 6809, and each line about 394 cycles to set up. Lines are 16-34% of a frame, so these come after the maths.

@@ -16,7 +16,7 @@ BUFEND	equ	BUF+6144
 BLKA	equ	$30		; physical block of buffer 0 (1 and 2 follow)
 ZNEAR	equ	752		; maze wall near plane (47 units, 12.4 fixed)
 ZPORT	equ	32		; maze portal near plane (2 units)
-MAXD	equ	7		; maze portal recursion depth
+MAXD	equ	7		; maze portal recursion depth at start (key V)
 
 ; ---------------------------------------------------------------- DP vars
 	org	0
@@ -132,6 +132,23 @@ res	rmb	10		; line test: ticks per set
 txtd	rmb	1		; text rows need redrawing in this many buffers
 spin	rmb	1		; objects: $FF = turn by themselves
 nbuf	rmb	1		; 2 or 3 buffers
+frate	rmb	1		; fixed frame rate: 0 free, else fields per frame
+nextq	rmb	2		; fixed rate: field at which the next frame may go
+late	rmb	2		; fixed rate: frames that missed their field
+gmode	rmb	1		; maze: 0 smooth, 1 grid steps
+ganim	rmb	1		; maze grid: frames left in this step or turn
+gdx	rmb	2		; maze grid: per-frame change of x, z, yaw
+gdz	rmb	2
+gdy	rmb	1
+gready	rmb	1		; grid pose tables built
+gtab	rmb	1		; this frame's lookup routine (0 = none)
+gpose	rmb	1
+gpbase	rmb	2		; table of this frame's pose
+gpa	rmb	2		; last two points looked up (0 = none)
+gpb	rmb	2
+maxd	rmb	1		; maze: portal recursion depth (7, 5, 4, 3)
+gu	rmb	1		; table building
+gv	rmb	1
 DPEND	equ	*
 
 ; ---------------------------------------------------------------- code
@@ -221,6 +238,13 @@ start	orcc	#$50
 	sta	<hidden
 	lda	#$FF
 	sta	<spin
+	lda	#$33		; grid pose tables: blocks $33-$34 at $8000-$BFFF
+	sta	$FFA4
+	lda	#$34
+	sta	$FFA5
+	jsr	gbuild
+	lda	#MAXD
+	sta	<maxd
 	clr	<mode		; start at the menu
 mainlp	jsr	unpatch		; a profile cut short by BREAK leaves no RTS behind
 	clr	<prof
@@ -318,7 +342,49 @@ globkeys
 	beq	@e
 	inc	<colix
 	jsr	setcol
-@e	orcc	#$04		; Z set = stay
+@e	lda	<press+6
+	bita	#$01		; 'F': frame rate free, 60, 30, 20
+	beq	@f
+	lda	<frate
+	inca
+	cmpa	#5
+	blo	@g
+	clra
+@g	sta	<frate
+	jsr	ratereset
+	lda	<nbuf
+	sta	<txtd
+@f	orcc	#$04		; Z set = stay
+	rts
+
+; Fixed frame rate (key F: free, 60, 30, 20, 15 fps = 0-4 fields per
+; frame). Frames go to the screen every frate fields, at
+; fields nextq, nextq+frate, ... A frame that is ready early waits for
+; its field. One that misses it goes at once, is counted in late, and
+; the next ones are timed from there.
+pace	ldd	<tick
+	subd	<nextq
+	bmi	pace		; before its field: wait
+	beq	@on
+	ldd	<late
+	addd	#1
+	std	<late
+	ldd	<tick
+	bra	@n
+@on	ldd	<nextq
+@n	addb	<frate
+	adca	#0
+	std	<nextq
+	rts
+
+; start the fixed-rate timing again from now
+ratereset
+	ldd	#0
+	std	<late
+	ldd	<tick
+	addb	<frate
+	adca	#0
+	std	<nextq
 	rts
 
 ; ---------------------------------------------------------------- frames
@@ -374,7 +440,9 @@ endframe
 	clr	<frames
 @r	rts
 ; queue this buffer to be shown at the next field (one can wait at a time)
-@nb
+@nb	tst	<frate		; fixed frame rate: wait for this frame's field
+	beq	@w
+	jsr	pace
 @w	tst	<pend
 	bpl	@w
 	orcc	#$10
@@ -507,7 +575,9 @@ timeline
 ; maze bottom row: timing result and keys
 t_mt	fcc	/T/
 	fcb	0
-t_mk	fcc	/ CYC D BUFS BREAK MENU/
+t_mk	fcc	/ CYC  V/
+	fcb	0
+t_mk2	fcc	/  BREAK MENU/
 	fcb	0
 mzline	ldx	#BUF+23*256
 	tst	<pdone
@@ -519,7 +589,12 @@ mzline	ldx	#BUF+23*256
 	ldd	<fcyc+2
 	std	<mr+2
 	jsr	p32
-	ldy	#t_mk
+	ldy	#t_mk		; " CYC  V7  BREAK MENU": V = view depth
+	jsr	prt
+	lda	<maxd
+	adda	#'0'
+	jsr	pchr
+	ldy	#t_mk2
 	jmp	prt
 
 ; ---------------------------------------------------------------- profile
@@ -876,8 +951,24 @@ status	ldx	#BUF
 	adda	#'0'
 	jsr	pchr
 	ldy	#t_buf
+	jsr	prt
+	lda	<frate
+	beq	@x
+	ldy	#t_fr-5
+@r	leay	5,y
+	deca
+	bne	@r
 	jmp	prt
+@x	rts
 t_buf	fcc	/BUF/
+	fcb	0
+t_fr	fcc	/ F60/		; fixed rates as shown (5 bytes each)
+	fcb	0
+	fcc	/ F30/
+	fcb	0
+	fcc	/ F20/
+	fcb	0
+	fcc	/ F15/
 	fcb	0
 
 ; ---------------------------------------------------------------- maths

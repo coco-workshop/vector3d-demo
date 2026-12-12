@@ -27,7 +27,8 @@ class RSP:
                 time.sleep(0.1)
         else:
             raise RuntimeError('XRoar GDB target not reachable on port %d' % port)
-        self.k.settimeout(20)
+        self.k.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)   # no 40 ms waits
+        self.k.settimeout(60)
         self.buf = b''
         self.running = False
         self.k.sendall(b'+')
@@ -98,7 +99,12 @@ def symbols(build):
 
 
 class Demo:
-    """vector3d-demo running in XRoar, loaded from its disk with LOADM."""
+    """vector3d-demo running in XRoar, loaded from its disk with LOADM.
+
+    The target is kept stopped between steps: memory is read and written
+    while it is stopped (asking a running XRoar to stop takes about 0.2 s),
+    and it only runs to breakpoints (about 2 ms a step). Time is counted
+    in fields by stopping at the program's 60 Hz interrupt handler."""
 
     PC = 24          # offset of PC in the 'g' reply: CC A B DP X Y U S PC (both CPUs)
     VIEWS = [[1536, 1536, 0], [(7*64+32)*16, (4*64+40)*16, 200], [1536, 1536, 64],
@@ -118,10 +124,12 @@ class Demo:
         args += ['-rompath', ROMS, '-gdb', '-gdb-port', str(port), '-no-ratelimit',
                  '-no-disk-write-back', '-load-fd0', dsk, '-type', 'LOADM"VECTOR"\r']
         self.p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.r = RSP(port)
-        self.r.cont()
-        self.run_to(self.S['scankeys'])     # the program is up when its key scan runs
-        self.r.cont()
+        try:
+            self.r = RSP(port)
+            self.run_to(self.S['scankeys'])     # the program is up when its key scan runs
+        except BaseException:
+            self.close()                         # never leave XRoar running flat out
+            raise
 
     def close(self):
         self.p.kill()
@@ -135,11 +143,18 @@ class Demo:
     def ww(self, a, v): self.r.write(a, [(v >> 8) & 255, v & 255])
 
     def ticks(self, n):
-        """Wait n 60 Hz fields of emulated time (the program's own counter)."""
-        t0 = self.w(0)
-        time.sleep(n / 2500)
-        while (self.w(0) - t0) & 0xFFFF < n:
-            time.sleep(0.02)
+        """Run n 60 Hz fields of emulated time (n entries to the IRQ handler)."""
+        self.steps(self.S['irq'], n)
+
+    def steps(self, addr, n):
+        """Run until addr has been reached n times; left stopped there."""
+        r = self.r
+        r.stop()
+        r.cmd('Z0,%x,1' % addr)
+        for _ in range(n):
+            r._pkt('c')
+            r._read()
+        r.cmd('z0,%x,1' % addr)
 
     def run_to(self, addr):
         """Run until addr is reached; the target is left stopped there."""
@@ -166,9 +181,8 @@ class Demo:
         """Run a routine as if called from the key scan (e.g. starttime)."""
         self.run_to(self.S['scankeys'])
         self.jump(addr)
-        self.r.cont()
 
-    def mode(self, m, o=None, e=0, h=1, nbuf=None):
+    def mode(self, m, o=None, e=0, h=1, nbuf=None, frate=None):
         """Start mode m (0-3) as the menu would, with objects settings."""
         S, r = self.S, self.r
         self.run_to(S['scankeys'])
@@ -179,8 +193,9 @@ class Demo:
         put(S['bench'], 0)
         if nbuf is not None:
             put(S['nbuf'], nbuf)
+        if frate is not None:
+            put(S['frate'], frate)
         self.jump([S['m0'], S['m1'], S['m2'], S['m3']][m], sp=0x0E00, cc=0x80)
-        r.cont()
         self.ticks(90)
 
     def view(self, x, z, yaw):
@@ -195,8 +210,9 @@ class Demo:
     def timing(self):
         """The T key: cycles per frame over 64 unlocked frames."""
         self.call(self.S['starttime'])
+        self.steps(self.S['endframe'], 1)
         while self.rd(self.S['bench']):
-            time.sleep(0.25)
+            self.steps(self.S['endframe'], 1)
         return self.r32(self.S['fcyc'])
 
     def profile(self):
@@ -204,7 +220,7 @@ class Demo:
         S = self.S
         self.call(S['startprof'])
         while not self.rd(S['pdone']):
-            time.sleep(0.25)
+            self.steps(S['endframe'], 16)
         return {'pass': [self.r32(S['pres'] + 4 * i) for i in range(4)],
                 'clear': self.r32(S['pclr']), 'lines': self.r32(S['plin']), 'rest': self.r32(S['prst'])}
 
@@ -215,6 +231,7 @@ class Demo:
         r.stop()
         r.cmd('Z0,%x,1' % S['endframe'])
         t0 = int(r.cmd('m0,2'), 16)
+        l0 = int(r.cmd('m%x,2' % S['late']), 16) if 'late' in S else 0
         n = 0
         while True:
             r._pkt('c'); r._read()
@@ -222,8 +239,9 @@ class Demo:
             if (t - t0) & 0xFFFF >= fields:
                 break
             n += 1
+        l1 = int(r.cmd('m%x,2' % S['late']), 16) if 'late' in S else 0
         r.cmd('z0,%x,1' % S['endframe'])
-        r.cont()
+        self.last_frames, self.last_late = n, (l1 - l0) & 0xFFFF   # same window
         return round(n * 59.92 / ((t - t0) & 0xFFFF) * 10) / 10
 
     def lines(self):
@@ -234,7 +252,7 @@ class Demo:
             self.wb(S['res'] + i, 0)
         self.mode(1)
         while self.w(S['res'] + 8) == 0:
-            time.sleep(0.5)
+            self.ticks(30)
         return [self.w(S['res'] + i) for i in (0, 2, 4, 6, 8)]
 
     def fb(self):
@@ -251,6 +269,38 @@ class Demo:
         if was:
             r.cont()
         return d
+
+    def grid_poses(self):
+        """Every pose grid mode can show: each open cell's centre at 16
+        yaws, and 1-3 quarters of each step between open cells, facing
+        either way along it. (x, z in world units, yaw)."""
+        m = self.r.read(self.S['maze'], 256)
+        open_ = lambda i, j: 0 <= i < 16 and 0 <= j < 16 and m[j * 16 + i] == 0
+        poses = []
+        for j in range(16):
+            for i in range(16):
+                if not open_(i, j):
+                    continue
+                cx, cz = i * 64 + 32, j * 64 + 32
+                poses += [(cx, cz, y) for y in range(0, 256, 16)]
+                if open_(i + 1, j):
+                    poses += [(cx + 16 * k, cz, y) for k in (1, 2, 3) for y in (64, 192)]
+                if open_(i, j + 1):
+                    poses += [(cx, cz + 16 * k, y) for k in (1, 2, 3) for y in (0, 128)]
+        return poses
+
+    def set_pose(self, x, z, yaw):
+        S = self.S
+        self.ww(S['pxf'], x * 16); self.ww(S['pzf'], z * 16); self.wb(S['yaw'], yaw)
+
+    def settle(self):
+        """After a change: three frame ends (the frame under way may have
+        started before it), then two fields so the newest one is on show."""
+        self.steps(self.S['endframe'], 3)
+        self.ticks(2)
+
+    def maze_crc(self):
+        return '%08x' % zlib.crc32(self.fb()[8*32:184*32])
 
     def hashes(self):
         """CRC-32 of 18 object frames (rows 24-175) and 6 maze views (rows 8-183)."""

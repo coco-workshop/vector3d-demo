@@ -2,6 +2,18 @@
 
 All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 
+## v0.6.0 - 2026-12-12
+
+- **Grid mode (key G)** in the maze: the arrows step one cell or turn 90°, each in 4 frames. Smooth movement is still there.
+- **Grid pose tables:** in grid mode the camera is only ever in 7 poses relative to its cell (and their turned copies), so the grid points and their projections are worked out once at start-up (14 KB in RAM blocks $33-$34, about 0.6 s on a 6809). Grid-mode frames are 15-17% faster on a 6809 and 7-8% on a 6309. Every one of the 2,830 grid poses draws the same picture with and without them, on both CPUs.
+- **Fixed frame rate (key F):** free, 60, 30, 20 or 15 fps, shown on the status line; frames that miss their field are counted.
+- **View depth (key V)** in the maze: 7, 5, 4 or 3 portals.
+- **Measured:** every grid pose timed, at depths 7, 5 and 4. At depth 4 every pose fits in four fields on a 6809 and three on a 6309; with the text as well, 15 fps (6809) and 20 fps (6309) lost no frames at the 30 slowest poses. At depth 7 the slowest pose takes 177,341 cycles on a 6809. Tables in docs/TECHNICAL.md.
+- **Measured before building:** what each part of the maze's maths costs (projecting about 305 cycles a point on a 6809, 60 a frame; the clipping divides only 7 a frame).
+- **Tests:** about 50 times faster (XRoar kept stopped between steps, `TCP_NODELAY`); `run.py grid` sweeps every grid pose; a failed XRoar start no longer leaves XRoar running.
+- Smooth mode is unchanged within one timer step; RAM left below the screen window is 1,014 bytes (929 less).
+- Pictures re-taken, with a new one of grid mode.
+
 ## v0.5.1 - 2026-12-11
 
 - **Fix:** a P result stayed on screen after changing mode, where it looked like that mode's result (seen on a real CoCo 3: the cube's figures under the maze). Starting a mode now clears it.
