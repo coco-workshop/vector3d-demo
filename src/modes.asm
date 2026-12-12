@@ -11,6 +11,7 @@ TXT	macro
 enterdb
 	jsr	unpatch		; D or a restart during a profile ends it
 	clr	<prof
+	clr	<pdone		; a result belongs to the mode it was taken in
 	clr	<bench
 	ldd	#0
 	std	<fcyc

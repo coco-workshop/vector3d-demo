@@ -288,6 +288,25 @@ What this says:
 - **Clearing the 3D area costs about 8,300-8,400 cycles a frame on a 6809** (rows 24-175) and about 9,600-9,800 in the maze (rows 8-183), a quarter to a third of an object's frame.
 - **Spread:** the clear figures, which should be the same for every object, vary by up to two fields (234 cycles), and pass 4 agrees with the worked-out rest to within two fields. Treat each stage figure as ±250 cycles.
 
+### On a real CoCo 3
+
+The P profile was run on a real CoCo 3 with a 6309 on 11 December 2026 (v0.5.0), and photographed:
+
+| Maze start view, 6309 | Pass 1 (T) | Clear | Lines | Rest |
+|---|---|---|---|---|
+| Real CoCo 3 | 67,786 | 8,867 | 12,951 | 45,968 |
+| XRoar 1.13.1 | 67,786 | 8,867 | 12,834 | 46,085 |
+
+Pass 1 and clearing are identical. Of the four passes, only pass 3 (no line drawing) differs, by one field over 256 frames: 117 cycles per frame, about 0.2%. So, for this program, XRoar's timing matches the real machine to within what P can resolve.
+
+The cube was also profiled, but turned by hand to another angle than the XRoar runs, so only its clearing compares: 7,583 cycles per frame on both. Lines and rest depend on the angle.
+
+What this doesn't show: both sides turn fields into cycles with the same 29,868 cycles per field, so the comparison checks how much work fits in a field, not that number itself.
+
+| Real CoCo 3, maze start view | Real CoCo 3, cube turned by hand |
+|---|---|
+| ![P result for the maze start view on a real CoCo 3 with a 6309](images/real-maze-6309.jpg) | ![P result for the cube on a real CoCo 3 with a 6309](images/real-cube-6309.jpg) |
+
 ### v0.4.1 against v0.4.0 and v0.3.0
 
 v0.4.0 changed both the shallow and the steep line loops; v0.4.1 keeps the shallow change and puts the steep lines back to v0.3.0's code, which gives back 1,088 bytes of RAM (see [Steep lines](#steep-lines-more-down-than-across)).
@@ -355,7 +374,7 @@ The cycle savings are modest (2-6%), from the cheaper line setup. The large chan
 
 ## What isn't done yet
 
-- **No measurements on real hardware yet.** Every figure above comes from XRoar. The program, including the P profile, has run on a real CoCo 3, but its figures haven't been recorded here yet.
+- **Real hardware:** one comparison so far, the P profile on a 6309 (see [On a real CoCo 3](#on-a-real-coco-3)), which matched XRoar to within one field. The line test, T timings and frame rates haven't been measured on real hardware, nor anything on a 6809, and 29,868 cycles per field is still an assumption.
 - With three buffers, frames are shown for one field or two, unevenly. Whether that judder shows on a real screen hasn't been looked at.
 - **The maze's maths, first.** P shows it's 65-74% of a maze frame. It clips with divides (about 600 cycles each on a 6809, an estimate from the code); precomputed slopes could avoid most of them. How the rest splits between projecting, clipping and walking the portals hasn't been measured; that needs a finer profile than P.
 - **The objects' maths:** 44-48% of the icosahedron's and dodecahedron's frames.
