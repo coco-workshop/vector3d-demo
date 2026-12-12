@@ -1360,7 +1360,7 @@ HELPLD	equ	$6000
 HELPRUN	equ	$B800
 	org	HELPLD
 ; help pages (H or ENTER in each demo): row, text, 0 ... $FF
-; 32 characters a row at most; row 23 is the same on every page
+; generated from /tmp/help.py text, 32 characters a row at most
 hp1
 	fcb	0
 	fcc	"LINE TEST - KEYS"
@@ -1382,6 +1382,15 @@ hp1
 	fcb	0
 	fcb	8
 	fcc	"B      RASTER BARS IN THE BORDER"
+	fcb	0
+	fcb	9
+	fcc	"C      LINE COLOUR"
+	fcb	0
+	fcb	10
+	fcc	"1 2 3  ANOTHER DEMO"
+	fcb	0
+	fcb	11
+	fcc	"BREAK  MAIN MENU"
 	fcb	0
 	fcb	23
 	fcc	"PRESS ANY KEY TO GO BACK"
@@ -1439,6 +1448,15 @@ hp2
 	fcb	17
 	fcc	"B      RASTER BARS IN THE BORDER"
 	fcb	0
+	fcb	18
+	fcc	"C      LINE COLOUR"
+	fcb	0
+	fcb	19
+	fcc	"1 2 3  ANOTHER DEMO"
+	fcb	0
+	fcb	20
+	fcc	"BREAK  MAIN MENU"
+	fcb	0
 	fcb	23
 	fcc	"PRESS ANY KEY TO GO BACK"
 	fcb	0
@@ -1488,6 +1506,15 @@ hp3
 	fcb	0
 	fcb	15
 	fcc	"B      RASTER BARS IN THE BORDER"
+	fcb	0
+	fcb	16
+	fcc	"C      LINE COLOUR"
+	fcb	0
+	fcb	17
+	fcc	"1 2 3  ANOTHER DEMO"
+	fcb	0
+	fcb	18
+	fcc	"BREAK  MAIN MENU"
 	fcb	0
 	fcb	23
 	fcc	"PRESS ANY KEY TO GO BACK"

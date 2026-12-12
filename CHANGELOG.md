@@ -5,6 +5,7 @@ All notable changes are listed here. Versions follow vMAJOR.MINOR.PATCH.
 ## v0.8.0 - 2026-12-12
 
 - **Help on H or ENTER** in each demo, instead of K. Any key, BREAK included, goes back to the demo.
+- **Help pages list every key** that works in that demo, now including C (line colour), 1 2 3 (another demo) and BREAK (main menu).
 - **W** switches the objects between wireframe and hidden lines (was H).
 - Each demo's screen says `H HELP`; the menu says `IN A DEMO, H OR ENTER SHOWS HELP`.
 - Tested in XRoar by setting key bits: H, ENTER, BREAK on the help page, W, and C (colours) in the menu, objects and maze. Not yet pressed by hand.
